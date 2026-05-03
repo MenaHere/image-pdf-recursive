@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/leaf_folder.dart';
+import '../models/preview_item.dart';
 import '../models/sort_option.dart';
 import '../services/folder_scanner.dart';
 import '../services/pdf_converter.dart';
+import 'preview_screen.dart';
+
+enum _Screen { home, preview, results }
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -15,10 +19,13 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  _Screen _currentScreen = _Screen.home;
+
   String? _selectedPath;
   bool _isScanning = false;
   bool _isConverting = false;
   List<LeafFolder> _leafFolders = [];
+  List<PreviewItem> _previewItems = [];
   List<String> _generatedPdfs = [];
   String _status = '';
   String? _error;
@@ -28,8 +35,10 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _error = null;
       _leafFolders = [];
+      _previewItems = [];
       _generatedPdfs = [];
       _status = '';
+      _currentScreen = _Screen.home;
     });
 
     final result = await FilePicker.getDirectoryPath();
@@ -56,8 +65,35 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _goToPreview() {
+    if (_leafFolders.isEmpty) return;
+    setState(() {
+      _currentScreen = _Screen.preview;
+      _error = null;
+    });
+  }
+
   Future<void> _convert() async {
-    if (_selectedPath == null || _leafFolders.isEmpty) return;
+    if (_selectedPath == null || _previewItems.isEmpty) return;
+
+    // Build filtered leaf folders from preview selections.
+    final filtered = <LeafFolder>[];
+    for (final item in _previewItems) {
+      final paths = item.includedPaths;
+      if (paths.isNotEmpty) {
+        filtered.add(LeafFolder(
+          path: item.folderPath,
+          imagePaths: paths,
+        ));
+      }
+    }
+
+    if (filtered.isEmpty) {
+      setState(() {
+        _error = 'No images selected for conversion.';
+      });
+      return;
+    }
 
     setState(() {
       _isConverting = true;
@@ -68,7 +104,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       final pdfs = await PdfConverter.convertAll(
-        _leafFolders,
+        filtered,
         _selectedPath!,
         onProgress: (fIdx, fTotal, iIdx, iTotal) {
           setState(() {
@@ -80,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _generatedPdfs = pdfs;
         _isConverting = false;
+        _currentScreen = _Screen.results;
         _status = 'Done! Created ${pdfs.length} PDF(s).';
       });
     } catch (e) {
@@ -104,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _isScanning = true;
       _status = 'Rescanning…';
+      _currentScreen = _Screen.home;
     });
     try {
       final folders = await FolderScanner.scan(_selectedPath!, sort: _sortConfig);
@@ -120,6 +158,18 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _reset() {
+    setState(() {
+      _currentScreen = _Screen.home;
+      _selectedPath = null;
+      _leafFolders = [];
+      _previewItems = [];
+      _generatedPdfs = [];
+      _status = '';
+      _error = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -131,7 +181,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Title row
+              // Title row (always visible)
               Row(
                 children: [
                   Icon(Icons.picture_as_pdf, color: theme.colorScheme.primary),
@@ -145,169 +195,202 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const Divider(),
 
-              // Folder picker
-              ElevatedButton.icon(
-                onPressed: _isScanning || _isConverting ? null : _pickFolder,
-                icon: const Icon(Icons.folder_open),
-                label: const Text('Select Folder'),
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
+              // Screen content
+              Expanded(
+                child: _buildScreen(theme),
               ),
-              const SizedBox(height: 8),
-
-              // Selected path
-              if (_selectedPath != null)
-                Text(
-                  'Selected: $_selectedPath',
-                  style: theme.textTheme.bodySmall,
-                  overflow: TextOverflow.ellipsis,
-                ),
-
-              const SizedBox(height: 12),
-
-              // Sort controls
-              if (_leafFolders.isNotEmpty || _selectedPath != null)
-                _SortBar(
-                  config: _sortConfig,
-                  onChanged: _onSortChanged,
-                  enabled: !_isScanning && !_isConverting,
-                ),
-
-              const SizedBox(height: 12),
-
-              // Status / progress
-              if (_isScanning || _isConverting)
-                Column(
-                  children: [
-                    LinearProgressIndicator(
-                      backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(_status, style: theme.textTheme.bodySmall),
-                  ],
-                )
-              else if (_status.isNotEmpty)
-                Text(_status, style: theme.textTheme.bodyMedium),
-
-              const SizedBox(height: 12),
-
-              // Error
-              if (_error != null)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(
-                      color: theme.colorScheme.onErrorContainer,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-
-              const SizedBox(height: 12),
-
-              // Convert button
-              if (_leafFolders.isNotEmpty && !_isConverting)
-                ElevatedButton.icon(
-                  onPressed: _convert,
-                  icon: const Icon(Icons.picture_as_pdf),
-                  label: Text('Convert ${_leafFolders.length} folder(s)'),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                  ),
-                ),
-
-              const SizedBox(height: 12),
-
-              // Folder list preview
-              if (_leafFolders.isNotEmpty && !_isConverting)
-                Expanded(
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Folders to convert',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                          const Divider(),
-                          Expanded(
-                            child: ListView.builder(
-                              itemCount: _leafFolders.length,
-                              itemBuilder: (context, index) {
-                                final folder = _leafFolders[index];
-                                return ListTile(
-                                  dense: true,
-                                  leading: const Icon(Icons.folder),
-                                  title: Text(
-                                    folder.name,
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                  subtitle: Text(
-                                    '${folder.imagePaths.length} image(s)',
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-              // Results
-              if (_generatedPdfs.isNotEmpty)
-                Expanded(
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Generated PDFs',
-                            style: theme.textTheme.titleSmall,
-                          ),
-                          const Divider(),
-                          Expanded(
-                            child: ListView.builder(
-                              itemCount: _generatedPdfs.length,
-                              itemBuilder: (context, index) {
-                                final path = _generatedPdfs[index];
-                                return ListTile(
-                                  dense: true,
-                                  leading: const Icon(Icons.description),
-                                  title: Text(
-                                    p.basename(path),
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                  subtitle: Text(
-                                    p.dirname(path),
-                                    style: theme.textTheme.bodySmall,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildScreen(ThemeData theme) {
+    switch (_currentScreen) {
+      case _Screen.home:
+        return _buildHomeScreen(theme);
+      case _Screen.preview:
+        return PreviewScreen(
+          leafFolders: _leafFolders,
+          onBack: () => setState(() => _currentScreen = _Screen.home),
+          onConvert: _convert,
+          onItemsChanged: (items) => _previewItems = items,
+        );
+      case _Screen.results:
+        return _buildResultsScreen(theme);
+    }
+  }
+
+  Widget _buildHomeScreen(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Folder picker
+        ElevatedButton.icon(
+          onPressed: _isScanning || _isConverting ? null : _pickFolder,
+          icon: const Icon(Icons.folder_open),
+          label: const Text('Select Folder'),
+          style: ElevatedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+          ),
+        ),
+        const SizedBox(height: 8),
+
+        // Selected path
+        if (_selectedPath != null)
+          Text(
+            'Selected: $_selectedPath',
+            style: theme.textTheme.bodySmall,
+            overflow: TextOverflow.ellipsis,
+          ),
+
+        const SizedBox(height: 12),
+
+        // Sort controls
+        if (_leafFolders.isNotEmpty || _selectedPath != null)
+          _SortBar(
+            config: _sortConfig,
+            onChanged: _onSortChanged,
+            enabled: !_isScanning && !_isConverting,
+          ),
+
+        const SizedBox(height: 12),
+
+        // Status / progress
+        if (_isScanning || _isConverting)
+          Column(
+            children: [
+              LinearProgressIndicator(
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              ),
+              const SizedBox(height: 6),
+              Text(_status, style: theme.textTheme.bodySmall),
+            ],
+          )
+        else if (_status.isNotEmpty)
+          Text(_status, style: theme.textTheme.bodyMedium),
+
+        const SizedBox(height: 12),
+
+        // Error
+        if (_error != null)
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              _error!,
+              style: TextStyle(
+                color: theme.colorScheme.onErrorContainer,
+                fontSize: 12,
+              ),
+            ),
+          ),
+
+        const SizedBox(height: 12),
+
+        // Preview & Convert button
+        if (_leafFolders.isNotEmpty && !_isConverting)
+          ElevatedButton.icon(
+            onPressed: _goToPreview,
+            icon: const Icon(Icons.preview),
+            label: Text('Preview & Convert (${_leafFolders.length})'),
+            style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildResultsScreen(ThemeData theme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header
+        Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.arrow_back),
+              tooltip: 'New Session',
+              onPressed: _reset,
+            ),
+            const Spacer(),
+            Text(
+              'Results',
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const Spacer(),
+            const SizedBox(width: 48), // balance
+          ],
+        ),
+        const Divider(),
+
+        // Summary
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(
+            'Created ${_generatedPdfs.length} PDF(s)',
+            style: theme.textTheme.bodyMedium,
+          ),
+        ),
+
+        const SizedBox(height: 8),
+
+        // PDF list
+        Expanded(
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Generated PDFs',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const Divider(),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: _generatedPdfs.length,
+                      itemBuilder: (context, index) {
+                        final path = _generatedPdfs[index];
+                        return ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.description, size: 20),
+                          title: Text(
+                            p.basename(path),
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          subtitle: Text(
+                            p.dirname(path),
+                            style: theme.textTheme.bodySmall,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 8),
+
+        // Output location
+        if (_selectedPath != null)
+          Text(
+            'Saved to: ${p.join(_selectedPath!, 'pdfs')}',
+            style: theme.textTheme.bodySmall,
+            overflow: TextOverflow.ellipsis,
+          ),
+      ],
     );
   }
 }
@@ -337,7 +420,6 @@ class _SortBar extends StatelessWidget {
         children: [
           Text('Sort:', style: theme.textTheme.bodySmall),
           const SizedBox(width: 8),
-          // Sort by toggle
           _SortChip(
             label: 'Name',
             selected: config.by == SortBy.name,
@@ -355,7 +437,6 @@ class _SortBar extends StatelessWidget {
           const SizedBox(width: 8),
           const VerticalDivider(width: 1),
           const SizedBox(width: 8),
-          // Order toggle
           IconButton(
             icon: Icon(
               config.order == SortOrder.ascending
