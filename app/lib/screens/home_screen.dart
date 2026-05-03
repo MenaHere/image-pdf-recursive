@@ -1,9 +1,9 @@
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/leaf_folder.dart';
+import '../models/sort_option.dart';
 import '../services/folder_scanner.dart';
 import '../services/pdf_converter.dart';
 
@@ -22,6 +22,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<String> _generatedPdfs = [];
   String _status = '';
   String? _error;
+  SortConfig _sortConfig = const SortConfig();
 
   Future<void> _pickFolder() async {
     setState(() {
@@ -41,7 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      final folders = await FolderScanner.scan(result);
+      final folders = await FolderScanner.scan(result, sort: _sortConfig);
       setState(() {
         _leafFolders = folders;
         _isScanning = false;
@@ -89,123 +90,341 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _onSortChanged(SortConfig newConfig) {
+    setState(() {
+      _sortConfig = newConfig;
+    });
+    if (_selectedPath != null && !_isScanning && !_isConverting) {
+      _reScan();
+    }
+  }
+
+  Future<void> _reScan() async {
+    if (_selectedPath == null) return;
+    setState(() {
+      _isScanning = true;
+      _status = 'Rescanning…';
+    });
+    try {
+      final folders = await FolderScanner.scan(_selectedPath!, sort: _sortConfig);
+      setState(() {
+        _leafFolders = folders;
+        _isScanning = false;
+        _status = 'Found ${folders.length} folder(s) with images.';
+      });
+    } catch (e) {
+      setState(() {
+        _isScanning = false;
+        _error = 'Rescan failed: $e';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Image to PDF'),
-        backgroundColor: theme.colorScheme.inversePrimary,
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Folder picker
-            ElevatedButton.icon(
-              onPressed: _isScanning || _isConverting ? null : _pickFolder,
-              icon: const Icon(Icons.folder_open),
-              label: const Text('Select Folder'),
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // Selected path
-            if (_selectedPath != null)
-              Text(
-                'Selected: $_selectedPath',
-                style: theme.textTheme.bodyMedium,
-              ),
-
-            const SizedBox(height: 16),
-
-            // Status / progress
-            if (_isScanning || _isConverting)
-              Column(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Title row
+              Row(
                 children: [
-                  LinearProgressIndicator(
-                    backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                  Icon(Icons.picture_as_pdf, color: theme.colorScheme.primary),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Image to PDF',
+                    style: theme.textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
-                  const SizedBox(height: 8),
-                  Text(_status, style: theme.textTheme.bodySmall),
                 ],
-              )
-            else if (_status.isNotEmpty)
-              Text(_status, style: theme.textTheme.bodyMedium),
-
-            const SizedBox(height: 16),
-
-            // Error
-            if (_error != null)
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.errorContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: theme.colorScheme.onErrorContainer),
-                ),
               ),
+              const Divider(),
 
-            const SizedBox(height: 16),
-
-            // Convert button
-            if (_leafFolders.isNotEmpty && !_isConverting)
+              // Folder picker
               ElevatedButton.icon(
-                onPressed: _convert,
-                icon: const Icon(Icons.picture_as_pdf),
-                label: Text('Convert ${_leafFolders.length} folder(s)'),
+                onPressed: _isScanning || _isConverting ? null : _pickFolder,
+                icon: const Icon(Icons.folder_open),
+                label: const Text('Select Folder'),
                 style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                 ),
               ),
+              const SizedBox(height: 8),
 
-            const SizedBox(height: 16),
+              // Selected path
+              if (_selectedPath != null)
+                Text(
+                  'Selected: $_selectedPath',
+                  style: theme.textTheme.bodySmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
 
-            // Results
-            if (_generatedPdfs.isNotEmpty)
-              Expanded(
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Generated PDFs',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        const Divider(),
-                        Expanded(
-                          child: ListView.builder(
-                            itemCount: _generatedPdfs.length,
-                            itemBuilder: (context, index) {
-                              final path = _generatedPdfs[index];
-                              return ListTile(
-                                dense: true,
-                                leading: const Icon(Icons.description),
-                                title: Text(p.basename(path)),
-                                subtitle: Text(
-                                  p.dirname(path),
-                                  style: theme.textTheme.bodySmall,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
+              const SizedBox(height: 12),
+
+              // Sort controls
+              if (_leafFolders.isNotEmpty || _selectedPath != null)
+                _SortBar(
+                  config: _sortConfig,
+                  onChanged: _onSortChanged,
+                  enabled: !_isScanning && !_isConverting,
+                ),
+
+              const SizedBox(height: 12),
+
+              // Status / progress
+              if (_isScanning || _isConverting)
+                Column(
+                  children: [
+                    LinearProgressIndicator(
+                      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(_status, style: theme.textTheme.bodySmall),
+                  ],
+                )
+              else if (_status.isNotEmpty)
+                Text(_status, style: theme.textTheme.bodyMedium),
+
+              const SizedBox(height: 12),
+
+              // Error
+              if (_error != null)
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.errorContainer,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: theme.colorScheme.onErrorContainer,
+                      fontSize: 12,
                     ),
                   ),
                 ),
+
+              const SizedBox(height: 12),
+
+              // Convert button
+              if (_leafFolders.isNotEmpty && !_isConverting)
+                ElevatedButton.icon(
+                  onPressed: _convert,
+                  icon: const Icon(Icons.picture_as_pdf),
+                  label: Text('Convert ${_leafFolders.length} folder(s)'),
+                  style: ElevatedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+
+              const SizedBox(height: 12),
+
+              // Folder list preview
+              if (_leafFolders.isNotEmpty && !_isConverting)
+                Expanded(
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Folders to convert',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          const Divider(),
+                          Expanded(
+                            child: ListView.builder(
+                              itemCount: _leafFolders.length,
+                              itemBuilder: (context, index) {
+                                final folder = _leafFolders[index];
+                                return ListTile(
+                                  dense: true,
+                                  leading: const Icon(Icons.folder),
+                                  title: Text(
+                                    folder.name,
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                  subtitle: Text(
+                                    '${folder.imagePaths.length} image(s)',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+              // Results
+              if (_generatedPdfs.isNotEmpty)
+                Expanded(
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Generated PDFs',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          const Divider(),
+                          Expanded(
+                            child: ListView.builder(
+                              itemCount: _generatedPdfs.length,
+                              itemBuilder: (context, index) {
+                                final path = _generatedPdfs[index];
+                                return ListTile(
+                                  dense: true,
+                                  leading: const Icon(Icons.description),
+                                  title: Text(
+                                    p.basename(path),
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                  subtitle: Text(
+                                    p.dirname(path),
+                                    style: theme.textTheme.bodySmall,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SortBar extends StatelessWidget {
+  final SortConfig config;
+  final ValueChanged<SortConfig> onChanged;
+  final bool enabled;
+
+  const _SortBar({
+    required this.config,
+    required this.onChanged,
+    required this.enabled,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        children: [
+          Text('Sort:', style: theme.textTheme.bodySmall),
+          const SizedBox(width: 8),
+          // Sort by toggle
+          _SortChip(
+            label: 'Name',
+            selected: config.by == SortBy.name,
+            onTap: enabled
+                ? () => onChanged(config.copyWith(by: SortBy.name))
+                : null,
+          ),
+          _SortChip(
+            label: 'Time',
+            selected: config.by == SortBy.time,
+            onTap: enabled
+                ? () => onChanged(config.copyWith(by: SortBy.time))
+                : null,
+          ),
+          const SizedBox(width: 8),
+          const VerticalDivider(width: 1),
+          const SizedBox(width: 8),
+          // Order toggle
+          IconButton(
+            icon: Icon(
+              config.order == SortOrder.ascending
+                  ? Icons.arrow_upward
+                  : Icons.arrow_downward,
+              size: 18,
+            ),
+            tooltip: config.order == SortOrder.ascending
+                ? 'Ascending'
+                : 'Descending',
+            onPressed: enabled
+                ? () => onChanged(
+                      config.copyWith(
+                        order: config.order == SortOrder.ascending
+                            ? SortOrder.descending
+                            : SortOrder.ascending,
+                      ),
+                    )
+                : null,
+          ),
+          const Spacer(),
+          Text(
+            config.label,
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SortChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  const _SortChip({
+    required this.label,
+    required this.selected,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: Material(
+        color: selected
+            ? theme.colorScheme.primaryContainer
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(4),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(4),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                color: selected
+                    ? theme.colorScheme.onPrimaryContainer
+                    : theme.colorScheme.onSurface,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
               ),
-          ],
+            ),
+          ),
         ),
       ),
     );

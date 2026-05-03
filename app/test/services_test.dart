@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:image_pdf_rf/models/sort_option.dart';
 import 'package:image_pdf_rf/services/folder_scanner.dart';
 import 'package:image_pdf_rf/services/file_namer.dart';
 import 'package:image_pdf_rf/services/pdf_converter.dart';
@@ -26,6 +27,37 @@ void main() {
       expect(b.imagePaths.length, 10);
       expect(p.basename(b.imagePaths.first), 'B1.png');
       expect(p.basename(b.imagePaths.last), 'B10.png');
+    });
+
+    test('sorts by name ascending by default', () async {
+      final folders = await FolderScanner.scan(testRoot);
+      final names = folders.map((f) => f.name).toList();
+      expect(names, ['B', 'C', 'example1']);
+    });
+
+    test('sorts by name descending', () async {
+      final folders = await FolderScanner.scan(
+        testRoot,
+        sort: const SortConfig(by: SortBy.name, order: SortOrder.descending),
+      );
+      final names = folders.map((f) => f.name).toList();
+      expect(names, ['example1', 'C', 'B']);
+    });
+
+    test('sorts by time ascending', () async {
+      final folders = await FolderScanner.scan(
+        testRoot,
+        sort: const SortConfig(by: SortBy.time, order: SortOrder.ascending),
+      );
+      expect(folders.length, 3);
+    });
+
+    test('sorts by time descending', () async {
+      final folders = await FolderScanner.scan(
+        testRoot,
+        sort: const SortConfig(by: SortBy.time, order: SortOrder.descending),
+      );
+      expect(folders.length, 3);
     });
   });
 
@@ -60,6 +92,11 @@ void main() {
   });
 
   group('PdfConverter', () {
+    setUp(() {
+      final pdfsDir = Directory('/tmp/imgtest/A/pdfs');
+      if (pdfsDir.existsSync()) pdfsDir.deleteSync(recursive: true);
+    });
+
     test('converts leaf folders to PDFs', () async {
       final folders = await FolderScanner.scan(testRoot);
       final pdfs = await PdfConverter.convertAll(folders, '/tmp/imgtest/A');
@@ -70,7 +107,6 @@ void main() {
         expect(File(pdf).lengthSync(), greaterThan(0));
       }
 
-      // Check output names
       final names = pdfs.map((p) => p.split('/').last).toList();
       expect(names, contains('B.pdf'));
       expect(names, contains('C.pdf'));
@@ -78,7 +114,6 @@ void main() {
     });
 
     test('handles duplicate names', () async {
-      // Pre-create a file to force duplication
       final outDir = Directory('/tmp/imgtest/A/pdfs');
       if (!outDir.existsSync()) outDir.createSync(recursive: true);
       File('${outDir.path}/B.pdf').writeAsStringSync('placeholder');

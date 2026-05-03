@@ -2,10 +2,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../models/leaf_folder.dart';
+import '../models/sort_option.dart';
 
 /// Extensions recognized as image files.
-/// The `image` package supports many more formats; we list the common ones
-/// plus a few extras (webp, psd, exr, pnm, etc.).
 const _imageExtensions = {
   '.jpg',
   '.jpeg',
@@ -27,16 +26,11 @@ const _imageExtensions = {
 
 /// Recursively scans [rootDir] and returns every leaf folder that contains
 /// at least one image.
-///
-/// A "leaf folder" is defined as any directory that:
-/// 1. Contains one or more image files, AND
-/// 2. Either has no subdirectories, OR we still include it even if it has
-///    subdirectories (because those subdirectories will be returned as their
-///    own leaf folders too).
 class FolderScanner {
-  /// Returns a list of [LeafFolder] objects sorted by path depth (shallow
-  /// first) so that the UI shows a predictable order.
-  static Future<List<LeafFolder>> scan(String rootDir) async {
+  static Future<List<LeafFolder>> scan(
+    String rootDir, {
+    SortConfig sort = const SortConfig(),
+  }) async {
     final root = Directory(rootDir);
     if (!await root.exists()) {
       throw ArgumentError('Directory does not exist: $rootDir');
@@ -45,8 +39,8 @@ class FolderScanner {
     final results = <LeafFolder>[];
     await _scanRecursive(root, results);
 
-    // Sort by path string for deterministic order.
-    results.sort((a, b) => a.path.compareTo(b.path));
+    // Sort leaf folders themselves according to config.
+    _sortLeafFolders(results, sort);
     return results;
   }
 
@@ -58,7 +52,6 @@ class FolderScanner {
     try {
       entities = await dir.list().toList();
     } on FileSystemException {
-      // Permission denied or other issue — skip this directory.
       return;
     }
 
@@ -79,20 +72,41 @@ class FolderScanner {
     // Natural sort image file names so img2 comes before img10.
     imageFiles.sort(_naturalCompare);
 
-    // If this directory has images, it's a leaf folder.
     if (imageFiles.isNotEmpty) {
       accumulator.add(
         LeafFolder(path: dir.path, imagePaths: imageFiles),
       );
     }
 
-    // Recurse into subdirectories regardless.
     for (final sub in subDirs) {
       await _scanRecursive(sub, accumulator);
     }
   }
 
-  /// Natural sort comparator: treats consecutive digits as numbers.
+  static void _sortLeafFolders(List<LeafFolder> folders, SortConfig sort) {
+    final multiplier = sort.order == SortOrder.ascending ? 1 : -1;
+
+    switch (sort.by) {
+      case SortBy.name:
+        folders.sort((a, b) =>
+            multiplier * _naturalCompare(a.name, b.name));
+      case SortBy.time:
+        folders.sort((a, b) {
+          final aTime = _folderModTime(a);
+          final bTime = _folderModTime(b);
+          return multiplier * aTime.compareTo(bTime);
+        });
+    }
+  }
+
+  static DateTime _folderModTime(LeafFolder folder) {
+    try {
+      return Directory(folder.path).statSync().modified;
+    } catch (_) {
+      return DateTime(1970);
+    }
+  }
+
   static int _naturalCompare(String a, String b) {
     final reg = RegExp(r'(\d+|\D+)');
     final aTokens = reg.allMatches(a).map((m) => m.group(0)!);
@@ -117,7 +131,6 @@ class FolderScanner {
       if (cmp != 0) return cmp;
     }
 
-    // One string ran out of tokens.
     return a.length.compareTo(b.length);
   }
 }

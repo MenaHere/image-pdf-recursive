@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-05-04
+
+### Added
+- Sort options for leaf folders: Name (ascending/descending) and Time (ascending/descending).
+- Sort bar in UI with toggle buttons for sort criteria and direction.
+- Automatic re-scan when sort option changes.
+- Folder list preview showing folders to be converted with image counts.
+
+### Changed
+- Replaced purple `AppBar` with clean inline title row for a more compact UI.
+- Changed theme seed color from `deepPurple` to `teal` for a neutral appearance.
+- Reduced default window size from 1280×720 to 640×480 on both Linux and Windows.
+- Tightened padding and font sizes throughout the UI for better space usage.
+
+## [0.1.0] - 2026-05-04
+
+### Added
+- Initial Flutter desktop app for Linux and Windows.
+- Folder selection via native file picker (`file_picker`).
+- Recursive scanning for leaf folders containing images.
+- Image-to-PDF conversion using `pdf` and `image` packages.
+- Support for image formats: PNG, JPG, GIF, BMP, TIFF, TGA, ICO, WebP, PSD, EXR, PNM.
+- Natural sort for images within each folder (e.g., `img1`, `img2`, `img10`).
+- Duplicate name handling: appends `(1)`, `(2)`, etc. when PDF names collide.
+- Output all PDFs to `<selected_folder>/pdfs/`.
+- Progress indicator during conversion showing current folder and image.
+- Results list showing generated PDFs with paths.
