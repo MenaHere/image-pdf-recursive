@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
@@ -7,18 +6,19 @@ import '../models/image_group.dart';
 
 /// Concatenates multiple images horizontally or vertically.
 ///
-/// Uses a two-pass approach to keep peak memory low:
-/// 1. Lightweight header decode to gather dimensions.
-/// 2. One-at-a-time full decode → resize → composite, letting each
-///    source image be garbage-collected before the next is loaded.
+/// Returns a single [img.Image] (not bytes) so the caller can decide
+/// how to encode it. Images are processed one at a time to keep
+/// peak memory low.
 class ImageConcatenator {
-  static Future<Uint8List?> concatenate(
+  /// Concatenates the images at [paths] in the given [direction].
+  /// Returns the combined image, or `null` on failure.
+  static Future<img.Image?> concatenate(
     List<String> paths,
     ConcatDirection direction,
   ) async {
     if (paths.length < 2) return null;
 
-    // ── Pass 1: gather dimensions without keeping full images in memory ──
+    // Pass 1: gather dimensions without keeping full images.
     final infos = <_ImageInfo>[];
     for (final path in paths) {
       final dim = await _readDimensions(path);
@@ -29,7 +29,6 @@ class ImageConcatenator {
     final n = paths.length;
     final first = infos.first;
 
-    // Compute scaled dimensions and canvas size.
     late final List<_ScaledDim> scaledDims;
     late final int canvasWidth;
     late final int canvasHeight;
@@ -60,7 +59,7 @@ class ImageConcatenator {
       canvasHeight = targetHeight * n;
     }
 
-    // ── Pass 2: decode, resize, and composite one image at a time ──
+    // Pass 2: decode, resize, composite one image at a time.
     final canvas = img.Image(width: canvasWidth, height: canvasHeight);
     int offsetX = 0;
     int offsetY = 0;
@@ -82,30 +81,12 @@ class ImageConcatenator {
       } else {
         offsetY += resized.height;
       }
-      // `decoded` and `resized` go out of scope here and can be GC'd.
+      // decoded and resized go out of scope → GC can collect.
     }
 
-    return Uint8List.fromList(img.encodeJpg(canvas, quality: 90));
+    return canvas;
   }
 
-  /// Generates a small thumbnail from already-concatenated [bytes].
-  static Future<Uint8List?> thumbnail(Uint8List bytes, {int size = 72}) async {
-    try {
-      final decoded = img.decodeImage(bytes);
-      if (decoded == null) return null;
-      final resized = img.copyResize(
-        decoded,
-        width: decoded.width > decoded.height ? size : null,
-        height: decoded.height >= decoded.width ? size : null,
-      );
-      return Uint8List.fromList(img.encodeJpg(resized, quality: 75));
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Lightweight dimension reader. Tries a header-only decode first;
-  /// falls back to full decode only when necessary.
   static Future<_ImageInfo?> _readDimensions(String path) async {
     try {
       final file = File(path);
@@ -117,7 +98,6 @@ class ImageConcatenator {
         return _ImageInfo(width: info.width, height: info.height);
       }
 
-      // Fallback for formats where startDecode isn't available.
       final decoded = img.decodeImage(bytes);
       if (decoded == null) return null;
       return _ImageInfo(width: decoded.width, height: decoded.height);

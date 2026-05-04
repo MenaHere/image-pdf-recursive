@@ -1,64 +1,67 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:path/path.dart' as p;
 
+import '../models/image_group.dart';
 import '../models/preview_item.dart';
 import 'file_namer.dart';
+import 'image_concatenator.dart';
 
 /// Converts a list of [PreviewItem]s into PDFs placed inside
 /// `<rootDir>/pdfs/`.
 ///
-/// The [onProgress] callback is invoked after each image is processed
-/// with `(currentFolderIndex, totalFolders, currentImage, totalImages)`.
+/// Processes images sequentially — only one image is in memory at a time.
+/// JPEG sources are embedded directly without re-encoding.
+/// Non-JPEG sources are re-encoded as JPEG at quality 85 for smaller PDFs.
+///
+/// The [onProgress] callback is invoked after each image/page is processed
+/// with `(currentPage, totalPages, currentFileName)`.
 class PdfConverter {
   static Future<List<String>> convertAll(
     List<PreviewItem> items,
     String rootDir, {
-    void Function(int folderIndex, int folderTotal, int imageIndex, int imageTotal)?
-        onProgress,
+    void Function(int currentPage, int totalPages, String fileName)? onProgress,
   }) async {
     final outputDir = Directory(p.join(rootDir, 'pdfs'));
     if (!await outputDir.exists()) {
       await outputDir.create(recursive: true);
     }
 
+    // Count total pages for progress.
+    final totalPages = items.fold<int>(
+      0,
+      (sum, item) =>
+          sum +
+          item.images.where((i) => i.included).fold<int>(
+                0,
+                (s, img) => s + (img.isGroup ? 1 : img.effectivePaths.length),
+              ),
+    );
+
+    var currentPage = 0;
     final generatedPaths = <String>[];
 
-    for (var fIdx = 0; fIdx < items.length; fIdx++) {
-      final item = items[fIdx];
+    for (final item in items) {
+      final included = item.images.where((i) => i.included).toList();
+      if (included.isEmpty) continue;
+
       final pdfFileName = FileNamer.resolve(item.folderName, outputDir.path);
       final pdfPath = p.join(outputDir.path, pdfFileName);
-
       final pdf = pw.Document();
-      final includedImages = item.images.where((i) => i.included).toList();
 
-      for (var iIdx = 0; iIdx < includedImages.length; iIdx++) {
-        final preview = includedImages[iIdx];
-        onProgress?.call(fIdx + 1, items.length, iIdx + 1, includedImages.length);
+      for (final preview in included) {
+        currentPage++;
+        onProgress?.call(currentPage, totalPages, p.basename(pdfPath));
 
-        final imageResult = await _loadPreviewImage(preview);
-        if (imageResult == null) {
-          continue;
+        if (preview.isGroup) {
+          await _addGroupPage(pdf, preview.group!);
+        } else {
+          await _addSingleImagePage(pdf, preview.path);
         }
-
-        final pdfImage = pw.ImageImage(imageResult.image);
-
-        pdf.addPage(
-          pw.Page(
-            pageFormat: PdfPageFormat(
-              imageResult.width.toDouble(),
-              imageResult.height.toDouble(),
-            ),
-            build: (pw.Context context) {
-              return pw.Center(
-                child: pw.Image(pdfImage, fit: pw.BoxFit.contain),
-              );
-            },
-          ),
-        );
       }
 
       if (pdf.document.pdfPageList.pages.isNotEmpty) {
@@ -71,32 +74,57 @@ class PdfConverter {
     return generatedPaths;
   }
 
-  /// Loads a [PreviewImage], handling both single images and groups.
-  static Future<({img.Image image, int width, int height})?> _loadPreviewImage(
-    PreviewImage preview,
-  ) async {
-    try {
-      img.Image? decoded;
+  static Future<void> _addSingleImagePage(pw.Document pdf, String path) async {
+    final ext = p.extension(path).toLowerCase();
+    final file = File(path);
+    final bytes = await file.readAsBytes();
 
-      if (preview.group != null && preview.group!.concatenatedBytes != null) {
-        // Use pre-concatenated group image.
-        decoded = img.decodeImage(preview.group!.concatenatedBytes!);
-      } else {
-        // Single image: read from disk.
-        final file = File(preview.path);
-        final bytes = await file.readAsBytes();
-        decoded = img.decodeImage(bytes);
-      }
+    late final PdfImage pdfImage;
 
-      if (decoded == null) return null;
-
-      return (
-        image: decoded,
-        width: decoded.width,
-        height: decoded.height,
-      );
-    } catch (e) {
-      return null;
+    if (ext == '.jpg' || ext == '.jpeg') {
+      // Embed original JPEG bytes directly — no decode, no bloat.
+      pdfImage = PdfImage.jpeg(pdf.document, image: bytes);
+    } else {
+      // Non-JPEG: decode, then re-encode as JPEG for smaller PDF.
+      final decoded = img.decodeImage(bytes);
+      if (decoded == null) return;
+      final jpgBytes = img.encodeJpg(decoded, quality: 85);
+      pdfImage = PdfImage.jpeg(pdf.document, image: Uint8List.fromList(jpgBytes));
     }
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat(
+          pdfImage.width!.toDouble(),
+          pdfImage.height!.toDouble(),
+        ),
+        build: (_) => pw.Image(pw.ImageProxy(pdfImage)),
+      ),
+    );
+  }
+
+  static Future<void> _addGroupPage(pw.Document pdf, ImageGroup group) async {
+    final canvas = await ImageConcatenator.concatenate(
+      group.imagePaths,
+      group.direction,
+    );
+    if (canvas == null) return;
+
+    // Encode as JPEG for the PDF (much smaller than raw RGBA).
+    final jpgBytes = img.encodeJpg(canvas, quality: 90);
+    final pdfImage = PdfImage.jpeg(
+      pdf.document,
+      image: Uint8List.fromList(jpgBytes),
+    );
+
+    pdf.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat(
+          pdfImage.width!.toDouble(),
+          pdfImage.height!.toDouble(),
+        ),
+        build: (_) => pw.Image(pw.ImageProxy(pdfImage)),
+      ),
+    );
   }
 }

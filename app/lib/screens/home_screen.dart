@@ -32,6 +32,11 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _error;
   SortConfig _sortConfig = const SortConfig();
 
+  // Progress state
+  int _progressCurrent = 0;
+  int _progressTotal = 0;
+  String _progressFile = '';
+
   Future<void> _pickFolder() async {
     setState(() {
       _error = null;
@@ -82,9 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
         .toList();
 
     if (itemsWithIncluded.isEmpty) {
-      setState(() {
-        _error = 'No images selected for conversion.';
-      });
+      setState(() => _error = 'No images selected for conversion.');
       return;
     }
 
@@ -93,15 +96,21 @@ class _HomeScreenState extends State<HomeScreen> {
       _generatedPdfs = [];
       _error = null;
       _status = 'Starting conversion…';
+      _progressCurrent = 0;
+      _progressTotal = 0;
+      _progressFile = '';
     });
 
     try {
       final pdfs = await PdfConverter.convertAll(
         itemsWithIncluded,
         _selectedPath!,
-        onProgress: (fIdx, fTotal, iIdx, iTotal) {
+        onProgress: (current, total, fileName) {
           setState(() {
-            _status = 'Folder $fIdx / $fTotal  •  Image $iIdx / $iTotal';
+            _progressCurrent = current;
+            _progressTotal = total;
+            _progressFile = fileName;
+            _status = 'Processing $current / $total';
           });
         },
       );
@@ -121,9 +130,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onSortChanged(SortConfig newConfig) {
-    setState(() {
-      _sortConfig = newConfig;
-    });
+    setState(() => _sortConfig = newConfig);
     if (_selectedPath != null && !_isScanning && !_isConverting) {
       _reScan();
     }
@@ -174,7 +181,6 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Title row (always visible)
               Row(
                 children: [
                   Icon(Icons.picture_as_pdf, color: theme.colorScheme.primary),
@@ -191,7 +197,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     onPressed: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) => SettingsScreen(),
+                          builder: (_) => const SettingsScreen(),
                         ),
                       );
                     },
@@ -199,8 +205,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const Divider(),
-
-              // Screen content
               Expanded(
                 child: _buildScreen(theme),
               ),
@@ -231,7 +235,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Folder picker
         ElevatedButton.icon(
           onPressed: _isScanning || _isConverting ? null : _pickFolder,
           icon: const Icon(Icons.folder_open),
@@ -241,29 +244,29 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 8),
-
-        // Selected path
         if (_selectedPath != null)
           Text(
             'Selected: $_selectedPath',
             style: theme.textTheme.bodySmall,
             overflow: TextOverflow.ellipsis,
           ),
-
         const SizedBox(height: 12),
-
-        // Sort controls
         if (_leafFolders.isNotEmpty || _selectedPath != null)
           _SortBar(
             config: _sortConfig,
             onChanged: _onSortChanged,
             enabled: !_isScanning && !_isConverting,
           ),
-
         const SizedBox(height: 12),
 
-        // Status / progress
-        if (_isScanning || _isConverting)
+        // Progress bar during conversion
+        if (_isConverting && _progressTotal > 0)
+          _ProgressBar(
+            current: _progressCurrent,
+            total: _progressTotal,
+            fileName: _progressFile,
+          )
+        else if (_isScanning || _isConverting)
           Column(
             children: [
               LinearProgressIndicator(
@@ -277,8 +280,6 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(_status, style: theme.textTheme.bodyMedium),
 
         const SizedBox(height: 12),
-
-        // Error
         if (_error != null)
           Container(
             padding: const EdgeInsets.all(10),
@@ -294,10 +295,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-
         const SizedBox(height: 12),
-
-        // Preview & Convert button
         if (_leafFolders.isNotEmpty && !_isConverting)
           ElevatedButton.icon(
             onPressed: _goToPreview,
@@ -315,7 +313,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Header
         Row(
           children: [
             IconButton(
@@ -330,12 +327,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   ?.copyWith(fontWeight: FontWeight.w600),
             ),
             const Spacer(),
-            const SizedBox(width: 48), // balance
+            const SizedBox(width: 48),
           ],
         ),
         const Divider(),
-
-        // Summary
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Text(
@@ -343,10 +338,7 @@ class _HomeScreenState extends State<HomeScreen> {
             style: theme.textTheme.bodyMedium,
           ),
         ),
-
         const SizedBox(height: 8),
-
-        // PDF list
         Expanded(
           child: Card(
             child: Padding(
@@ -354,10 +346,7 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Generated PDFs',
-                    style: theme.textTheme.titleSmall,
-                  ),
+                  Text('Generated PDFs', style: theme.textTheme.titleSmall),
                   const Divider(),
                   Expanded(
                     child: ListView.builder(
@@ -385,10 +374,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-
         const SizedBox(height: 8),
-
-        // Output location
         if (_selectedPath != null)
           Text(
             'Saved to: ${p.join(_selectedPath!, 'pdfs')}',
@@ -399,6 +385,67 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
+
+// ── Progress bar widget ──
+
+class _ProgressBar extends StatelessWidget {
+  final int current;
+  final int total;
+  final String fileName;
+
+  const _ProgressBar({
+    required this.current,
+    required this.total,
+    required this.fileName,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final progress = current / total;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Generating PDFs…',
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: progress,
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '$current / $total',
+                  style: theme.textTheme.bodySmall,
+                ),
+                Expanded(
+                  child: Text(
+                    fileName,
+                    style: theme.textTheme.bodySmall,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Sort bar (unchanged) ──
 
 class _SortBar extends StatelessWidget {
   final SortConfig config;

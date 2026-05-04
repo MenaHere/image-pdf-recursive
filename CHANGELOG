@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-05-04
+
+### Added
+- **Lazy thumbnail loading**: thumbnails only load when you click to expand an image row. When collapsed, the thumbnail widget is destroyed and memory is freed.
+- **3-level collapse system**:
+  - Folder level: click folder bar to expand/collapse
+  - Group level: click group header to show/hide member list
+  - Image level: click single image row to show/hide thumbnail preview
+- **Group member thumbnails**: images inside a group can be individually expanded for preview. Multiple members can be open at once.
+- **Progress bar during output**: shows `current / total` pages and current filename being processed.
+- **JPEG passthrough**: JPEG source files are embedded directly into the PDF without decoding/re-encoding. PDF size now matches source size (~1x instead of ~10x).
+- **Non-JPEG re-encoding**: PNG/WebP/etc. are decoded then re-encoded as JPEG quality 85 before embedding, keeping PDFs small.
+
+### Changed
+- **Groups are pure metadata**: `ImageGroup` no longer stores `concatenatedBytes`. Concatenation happens only during PDF output, one image at a time.
+- **ImageConcatenator** now returns `img.Image` directly (not bytes) for PDF insertion.
+- **PdfConverter** processes images sequentially — peak memory is ~2 images max.
+- **PreviewScreen** completely rewritten with accordion-style folders and lazy `_LazyThumbnail` widgets.
+- **Thumbnail size** increased from 72px to 160px for sharper previews.
+
+### Fixed
+- PDF size bloat: was ~10x source size due to raw RGBA embedding. Now ~1x for JPEG sources.
+
 ## [0.5.2] - 2026-05-04
 
 ### Fixed

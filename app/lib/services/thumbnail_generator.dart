@@ -6,10 +6,10 @@ import 'package:image/image.dart' as img;
 
 import 'settings_service.dart';
 
-/// Generates JPEG thumbnails from image files using the pure-Dart `image` package.
+/// Generates JPEG thumbnails from image files.
 ///
 /// Thumbnail generation is throttled to a configurable number of concurrent
-/// operations (default 4) to avoid decoding too many large images simultaneously.
+/// operations to avoid decoding too many large images simultaneously.
 class ThumbnailGenerator {
   static final _cache = <String, Uint8List?>{};
   static final _pending = <String, Future<Uint8List?>>{};
@@ -83,7 +83,6 @@ class ThumbnailGenerator {
   }
 }
 
-/// Simple async semaphore that limits the number of concurrent operations.
 class _Semaphore {
   int maxConcurrent;
   int _running = 0;

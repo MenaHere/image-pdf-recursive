@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_pdf_rf/models/image_group.dart';
+import 'package:image_pdf_rf/models/leaf_folder.dart';
 import 'package:image_pdf_rf/models/preview_item.dart';
 import 'package:image_pdf_rf/models/sort_option.dart';
 import 'package:image_pdf_rf/services/folder_scanner.dart';
@@ -110,12 +111,8 @@ void main() {
         ConcatDirection.horizontal,
       );
       expect(result, isNotNull);
-      expect(result!.length, greaterThan(0));
-
-      // Verify dimensions: same height as first image, combined width.
-      final decoded = img.decodeImage(result);
-      expect(decoded, isNotNull);
-      expect(decoded!.height, 100); // B images are 200x100
+      expect(result!.width, greaterThan(0));
+      expect(result.height, 100); // B images are 200x100
     });
 
     test('concatenates vertically', () async {
@@ -128,23 +125,7 @@ void main() {
         ConcatDirection.vertical,
       );
       expect(result, isNotNull);
-      expect(result!.length, greaterThan(0));
-
-      // Verify dimensions: height = first.height / 2 = 50 per image.
-      final decoded = img.decodeImage(result);
-      expect(decoded, isNotNull);
-      expect(decoded!.height, 100); // 50 + 50 = 100
-    });
-
-    test('generates thumbnail from concatenated bytes', () async {
-      final paths = ['$testRoot/B/B1.png', '$testRoot/B/B2.png'];
-      final concatenated = await ImageConcatenator.concatenate(
-        paths,
-        ConcatDirection.horizontal,
-      );
-      final thumb = await ImageConcatenator.thumbnail(concatenated!, size: 72);
-      expect(thumb, isNotNull);
-      expect(thumb!.length, greaterThan(0));
+      expect(result!.height, 100); // 50 + 50 = 100
     });
   });
 
@@ -249,20 +230,14 @@ void main() {
       // Group first 3 images in B folder.
       final bItem = items.firstWhere((i) => i.folderName == 'B');
       final groupPaths = bItem.images.take(3).map((i) => i.path).toList();
-      final concatenated = await ImageConcatenator.concatenate(
-        groupPaths,
-        ConcatDirection.horizontal,
-      );
 
-      bItem.images.removeRange(0, 3);
       bItem.images.insert(
         0,
         PreviewImage(
-          path: groupPaths.first,
+          path: 'group_${groupPaths.first}',
           group: ImageGroup(
             imagePaths: groupPaths,
             direction: ConcatDirection.horizontal,
-            concatenatedBytes: concatenated,
           ),
         ),
       );
@@ -270,11 +245,11 @@ void main() {
       final pdfs = await PdfConverter.convertAll(items, '/tmp/imgtest/A');
       expect(pdfs.length, 3);
 
-      // B.pdf should have 8 pages: 1 group page + 7 single pages.
+      // B.pdf should have 11 pages: 1 group + 10 singles.
       final bPdf = pdfs.firstWhere((p) => p.endsWith('B.pdf'));
       final content = File(bPdf).readAsBytesSync();
       final text = String.fromCharCodes(content);
-      expect(text.contains('/Count 8'), isTrue);
+      expect(text.contains('/Count 11'), isTrue);
     });
   });
 }
