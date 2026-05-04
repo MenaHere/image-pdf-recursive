@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-05-04
+
+### Changed
+- Grouping no longer removes the original images. The combined group image is inserted **after the first selected image**, and all originals remain in the list. Users can manually uncheck whichever versions they don't want.
+
 ## [0.5.0] - 2026-05-04
 
 ### Added
