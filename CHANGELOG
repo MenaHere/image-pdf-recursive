@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-05-04
+
+### Added
+- **Image grouping in preview**: Ctrl+click to multi-select images, then group them into a single combined image.
+- Group concat direction dialog with **Horizontal** (default) and **Vertical** options.
+- Grouped images show a badge (e.g., "G3") and render as a single page in the output PDF.
+- Groups can be toggled on/off like individual images.
+
+### Changed
+- PdfConverter now accepts `PreviewItem`s directly, supporting both single images and pre-concatenated groups.
+- Preview screen shows a hint: "Ctrl+click to multi-select images for grouping".
+
 ## [0.2.0] - 2026-05-04
 
 ### Added

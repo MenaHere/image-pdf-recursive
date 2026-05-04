@@ -76,19 +76,11 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _convert() async {
     if (_selectedPath == null || _previewItems.isEmpty) return;
 
-    // Build filtered leaf folders from preview selections.
-    final filtered = <LeafFolder>[];
-    for (final item in _previewItems) {
-      final paths = item.includedPaths;
-      if (paths.isNotEmpty) {
-        filtered.add(LeafFolder(
-          path: item.folderPath,
-          imagePaths: paths,
-        ));
-      }
-    }
+    final itemsWithIncluded = _previewItems
+        .where((item) => item.images.any((i) => i.included))
+        .toList();
 
-    if (filtered.isEmpty) {
+    if (itemsWithIncluded.isEmpty) {
       setState(() {
         _error = 'No images selected for conversion.';
       });
@@ -104,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       final pdfs = await PdfConverter.convertAll(
-        filtered,
+        itemsWithIncluded,
         _selectedPath!,
         onProgress: (fIdx, fTotal, iIdx, iTotal) {
           setState(() {

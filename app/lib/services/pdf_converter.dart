@@ -5,17 +5,17 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:path/path.dart' as p;
 
-import '../models/leaf_folder.dart';
+import '../models/preview_item.dart';
 import 'file_namer.dart';
 
-/// Converts a list of [LeafFolder]s into PDFs placed inside
+/// Converts a list of [PreviewItem]s into PDFs placed inside
 /// `<rootDir>/pdfs/`.
 ///
 /// The [onProgress] callback is invoked after each image is processed
 /// with `(currentFolderIndex, totalFolders, currentImage, totalImages)`.
 class PdfConverter {
   static Future<List<String>> convertAll(
-    List<LeafFolder> leafFolders,
+    List<PreviewItem> items,
     String rootDir, {
     void Function(int folderIndex, int folderTotal, int imageIndex, int imageTotal)?
         onProgress,
@@ -27,20 +27,20 @@ class PdfConverter {
 
     final generatedPaths = <String>[];
 
-    for (var fIdx = 0; fIdx < leafFolders.length; fIdx++) {
-      final folder = leafFolders[fIdx];
-      final pdfFileName = FileNamer.resolve(folder.name, outputDir.path);
+    for (var fIdx = 0; fIdx < items.length; fIdx++) {
+      final item = items[fIdx];
+      final pdfFileName = FileNamer.resolve(item.folderName, outputDir.path);
       final pdfPath = p.join(outputDir.path, pdfFileName);
 
       final pdf = pw.Document();
+      final includedImages = item.images.where((i) => i.included).toList();
 
-      for (var iIdx = 0; iIdx < folder.imagePaths.length; iIdx++) {
-        final imagePath = folder.imagePaths[iIdx];
-        onProgress?.call(fIdx + 1, leafFolders.length, iIdx + 1, folder.imagePaths.length);
+      for (var iIdx = 0; iIdx < includedImages.length; iIdx++) {
+        final preview = includedImages[iIdx];
+        onProgress?.call(fIdx + 1, items.length, iIdx + 1, includedImages.length);
 
-        final imageResult = await _decodeImage(imagePath);
+        final imageResult = await _loadPreviewImage(preview);
         if (imageResult == null) {
-          // Skip un-decodable images but continue with the rest.
           continue;
         }
 
@@ -61,7 +61,6 @@ class PdfConverter {
         );
       }
 
-      // Only write the PDF if we managed to add at least one page.
       if (pdf.document.pdfPageList.pages.isNotEmpty) {
         final file = File(pdfPath);
         await file.writeAsBytes(await pdf.save());
@@ -72,15 +71,23 @@ class PdfConverter {
     return generatedPaths;
   }
 
-  /// Reads the file at [path] and decodes it using the `image` package.
-  /// Returns the decoded [img.Image] plus dimensions, or `null` on failure.
-  static Future<({img.Image image, int width, int height})?> _decodeImage(String path) async {
+  /// Loads a [PreviewImage], handling both single images and groups.
+  static Future<({img.Image image, int width, int height})?> _loadPreviewImage(
+    PreviewImage preview,
+  ) async {
     try {
-      final file = File(path);
-      final bytes = await file.readAsBytes();
+      img.Image? decoded;
 
-      // Let the image package auto-detect the format.
-      final decoded = img.decodeImage(bytes);
+      if (preview.group != null && preview.group!.concatenatedBytes != null) {
+        // Use pre-concatenated group image.
+        decoded = img.decodeImage(preview.group!.concatenatedBytes!);
+      } else {
+        // Single image: read from disk.
+        final file = File(preview.path);
+        final bytes = await file.readAsBytes();
+        decoded = img.decodeImage(bytes);
+      }
+
       if (decoded == null) return null;
 
       return (
@@ -89,7 +96,6 @@ class PdfConverter {
         height: decoded.height,
       );
     } catch (e) {
-      // Log could go here.
       return null;
     }
   }
