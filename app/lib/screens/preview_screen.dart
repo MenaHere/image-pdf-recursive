@@ -175,9 +175,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
   Future<void> _createGroup(ConcatDirection direction) async {
     final selectedPaths = _multiSelected.toList();
+    debugPrint('[GROUP] selectedPaths=$selectedPaths direction=$direction');
 
     // All selected images must belong to the currently expanded folder.
     if (_expandedIndex == -1) {
+      debugPrint('[GROUP] ERROR: no folder expanded');
       setState(() => _multiSelected.clear());
       return;
     }
@@ -186,6 +188,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
     final allInFolder =
         selectedPaths.every((p) => folderImages.any((i) => i.path == p));
     if (!allInFolder) {
+      debugPrint('[GROUP] ERROR: not all images in expanded folder');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -203,14 +206,28 @@ class _PreviewScreenState extends State<PreviewScreen> {
       builder: (_) => const Center(child: CircularProgressIndicator()),
     );
 
-    final concatenated = await ImageConcatenator.concatenate(
-      selectedPaths,
-      direction,
-    );
+    Uint8List? concatenated;
+    Uint8List? thumb;
+    try {
+      concatenated = await ImageConcatenator.concatenate(
+        selectedPaths,
+        direction,
+      );
+      debugPrint('[GROUP] concatenated=${concatenated?.length ?? 0} bytes');
+
+      if (concatenated != null) {
+        thumb = await ImageConcatenator.thumbnail(concatenated, size: 160);
+        debugPrint('[GROUP] thumb=${thumb?.length ?? 0} bytes');
+      }
+    } catch (e, st) {
+      debugPrint('[GROUP] EXCEPTION during concat/thumb: $e');
+      debugPrint('$st');
+    }
 
     if (mounted) Navigator.of(context).pop();
 
     if (concatenated == null) {
+      debugPrint('[GROUP] concatenated was null, aborting');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Failed to group images.')),
@@ -220,8 +237,6 @@ class _PreviewScreenState extends State<PreviewScreen> {
       return;
     }
 
-    final thumb = await ImageConcatenator.thumbnail(concatenated, size: 160);
-
     // Find insertion index (first selected image position).
     int insertIndex = 0;
     for (var i = 0; i < folderImages.length; i++) {
@@ -230,14 +245,16 @@ class _PreviewScreenState extends State<PreviewScreen> {
         break;
       }
     }
+    debugPrint('[GROUP] insertIndex=$insertIndex folderLen=${folderImages.length}');
 
     setState(() {
       // Insert the combined group image AFTER the first selected image,
       // keeping all original images intact.
+      final newIndex = insertIndex + 1;
       folderImages.insert(
-        insertIndex + 1,
+        newIndex > folderImages.length ? folderImages.length : newIndex,
         PreviewImage(
-          path: selectedPaths.first,
+          path: 'group_${selectedPaths.first}',
           group: ImageGroup(
             imagePaths: selectedPaths,
             direction: direction,
@@ -247,6 +264,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
           included: true,
         ),
       );
+      debugPrint('[GROUP] inserted at $newIndex, new len=${folderImages.length}');
       _multiSelected.clear();
     });
 
@@ -469,7 +487,7 @@ class _ImageList extends StatelessWidget {
         itemBuilder: (context, imageIndex) {
           final image = item.images[imageIndex];
           return _ImageRow(
-            key: ValueKey(image.path),
+            key: ValueKey(image.isGroup ? 'group_${image.path}' : image.path),
             image: image,
             imageIndex: imageIndex,
             isMultiSelected: multiSelected.contains(image.path),
