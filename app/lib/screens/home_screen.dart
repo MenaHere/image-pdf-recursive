@@ -8,6 +8,7 @@ import '../models/sort_option.dart';
 import '../services/folder_scanner.dart';
 import '../services/pdf_converter.dart';
 import 'preview_screen.dart';
+import 'settings_screen.dart';
 
 enum _Screen { home, preview, results }
 
@@ -182,6 +183,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     'Image to PDF',
                     style: theme.textTheme.titleLarge
                         ?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    icon: const Icon(Icons.settings),
+                    tooltip: 'Settings',
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => SettingsScreen(),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),

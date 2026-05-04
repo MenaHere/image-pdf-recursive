@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-05-04
+
+### Added
+- **Settings screen** accessible from the home screen via a gear icon.
+- **Slider control** for "Max concurrent thumbnail loads" (range 1–10, default 4).
+- Setting is persisted across app restarts using `shared_preferences`.
+- Real-time label updates: "1 (slower, less RAM)" → "10 (faster, more RAM)".
+
+## [0.3.1] - 2026-05-04
+
+### Fixed
+- **RAM exhaustion crash** when previewing folders with many images.
+- Thumbnail generation now throttled to **4 concurrent operations max** via an async semaphore.
+- Replaced eager `Wrap` widget with lazy `GridView.builder` so only visible thumbnails are instantiated.
+- `ImageConcatenator` now uses a **two-pass approach**: lightweight header-only decode for dimension gathering, then one-at-a-time decode → resize → composite. Peak memory is now ~2 images instead of all images.
+- Tiny images (≤144px) skip resize and are re-encoded directly.
+
 ## [0.3.0] - 2026-05-04
 
 ### Added

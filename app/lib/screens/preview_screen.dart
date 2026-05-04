@@ -29,8 +29,6 @@ class PreviewScreen extends StatefulWidget {
 
 class _PreviewScreenState extends State<PreviewScreen> {
   late final List<PreviewItem> _items;
-  final _thumbnailCache = <String, Uint8List?>{};
-
   // Multi-selection state: set of image path strings.
   final _multiSelected = <String>{};
 
@@ -218,15 +216,6 @@ class _PreviewScreenState extends State<PreviewScreen> {
     widget.onItemsChanged(_items);
   }
 
-  Future<Uint8List?> _loadThumbnail(String path) async {
-    if (_thumbnailCache.containsKey(path)) {
-      return _thumbnailCache[path];
-    }
-    final thumb = await ThumbnailGenerator.generate(path, size: 72);
-    _thumbnailCache[path] = thumb;
-    return thumb;
-  }
-
   int get _totalIncludedImages => _items.fold(
         0,
         (sum, item) => sum + item.includedCount,
@@ -345,26 +334,33 @@ class _PreviewScreenState extends State<PreviewScreen> {
                           ),
                         ),
 
-                        // Thumbnail grid
+                        // Thumbnail grid (lazy-built to avoid
+                        // instantiating hundreds of widgets at once).
                         if (item.expanded)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (var i = 0; i < item.images.length; i++)
-                                  _ThumbnailTile(
-                                    image: item.images[i],
-                                    isMultiSelected: _multiSelected
-                                        .contains(item.images[i].path),
-                                    onToggle: (v) =>
-                                        _toggleImage(folderIndex, i, v),
-                                    onTap: () =>
-                                        _onImageTap(folderIndex, i),
-                                    loader: _loadThumbnail,
-                                  ),
-                              ],
+                            child: GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              gridDelegate:
+                                  const SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: 86,
+                                mainAxisSpacing: 6,
+                                crossAxisSpacing: 6,
+                                childAspectRatio: 0.85,
+                              ),
+                              itemCount: item.images.length,
+                              itemBuilder: (context, i) {
+                                return _ThumbnailTile(
+                                  image: item.images[i],
+                                  isMultiSelected: _multiSelected
+                                      .contains(item.images[i].path),
+                                  onToggle: (v) =>
+                                      _toggleImage(folderIndex, i, v),
+                                  onTap: () =>
+                                      _onImageTap(folderIndex, i),
+                                );
+                              },
                             ),
                           ),
                       ],
@@ -400,14 +396,12 @@ class _ThumbnailTile extends StatefulWidget {
   final bool isMultiSelected;
   final ValueChanged<bool?> onToggle;
   final VoidCallback onTap;
-  final Future<Uint8List?> Function(String) loader;
 
   const _ThumbnailTile({
     required this.image,
     required this.isMultiSelected,
     required this.onToggle,
     required this.onTap,
-    required this.loader,
   });
 
   @override
@@ -429,7 +423,7 @@ class _ThumbnailTileState extends State<_ThumbnailTile> {
     if (widget.image.isGroup && widget.image.thumbnail != null) {
       thumb = widget.image.thumbnail;
     } else {
-      thumb = await widget.loader(widget.image.path);
+      thumb = await ThumbnailGenerator.generate(widget.image.path, size: 72);
     }
     if (mounted) {
       setState(() {
