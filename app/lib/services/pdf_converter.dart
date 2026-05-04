@@ -95,8 +95,8 @@ class PdfConverter {
     pdf.addPage(
       pw.Page(
         pageFormat: PdfPageFormat(
-          pdfImage.width!.toDouble(),
-          pdfImage.height!.toDouble(),
+          pdfImage.width.toDouble(),
+          pdfImage.height.toDouble(),
         ),
         build: (_) => pw.Image(pw.ImageProxy(pdfImage)),
       ),
@@ -120,8 +120,8 @@ class PdfConverter {
     pdf.addPage(
       pw.Page(
         pageFormat: PdfPageFormat(
-          pdfImage.width!.toDouble(),
-          pdfImage.height!.toDouble(),
+          pdfImage.width.toDouble(),
+          pdfImage.height.toDouble(),
         ),
         build: (_) => pw.Image(pw.ImageProxy(pdfImage)),
       ),

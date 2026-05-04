@@ -6,7 +6,6 @@ import 'package:path/path.dart' as p;
 import '../models/image_group.dart';
 import '../models/leaf_folder.dart';
 import '../models/preview_item.dart';
-import '../services/settings_service.dart';
 import '../services/thumbnail_generator.dart';
 
 class PreviewScreen extends StatefulWidget {
