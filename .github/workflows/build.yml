@@ -5,13 +5,12 @@ on:
     branches: [main, master]
     paths:
       - 'app/**'
+      - '.github/workflows/build.yml'
   pull_request:
     branches: [main, master]
     paths:
       - 'app/**'
-
-env:
-  FLUTTER_VERSION: 3.41.9
+      - '.github/workflows/build.yml'
 
 jobs:
   build-linux:
@@ -22,18 +21,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Read Flutter version from pubspec
+        id: flutter-version
+        run: |
+          # Extract Dart SDK constraint, e.g. ^3.11.5 -> 3.11.5
+          DART_CONSTRAINT=$(grep '^  sdk:' pubspec.yaml | sed 's/.*sdk: //')
+          DART_VERSION=${DART_CONSTRAINT#\^}
+          # Map Dart version to Flutter version (kept in a small lookup file)
+          FLUTTER_VERSION=$(grep "^$DART_VERSION:" ../.flutter-versions | cut -d: -f2 | xargs)
+          if [ -z "$FLUTTER_VERSION" ]; then
+            echo "No Flutter version mapping found for Dart $DART_VERSION, using latest stable"
+            FLUTTER_VERSION=""
+          fi
+          echo "dart=$DART_VERSION" >> $GITHUB_OUTPUT
+          echo "flutter=$FLUTTER_VERSION" >> $GITHUB_OUTPUT
+          echo "Using Dart $DART_VERSION -> Flutter $FLUTTER_VERSION"
+
       - name: Cache Flutter SDK
         uses: actions/cache@v4
         with:
           path: /opt/hostedtoolcache/flutter
-          key: flutter-${{ env.FLUTTER_VERSION }}-${{ runner.os }}
+          key: flutter-${{ steps.flutter-version.outputs.flutter }}-${{ runner.os }}
 
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.flutter-version.outputs.flutter }}
           cache: true
+
+      - name: Verify Dart version
+        run: |
+          dart --version
+          flutter --version
 
       - name: Install Linux dependencies
         run: |
@@ -65,18 +85,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Read Flutter version from pubspec
+        id: flutter-version
+        shell: pwsh
+        run: |
+          $line = Get-Content pubspec.yaml | Select-String '^  sdk:'
+          $constraint = $line -replace '.*sdk: ', ''
+          $dart = $constraint -replace '^\^', ''
+          $map = @{}
+          Get-Content ..\.flutter-versions | ForEach-Object {
+            $parts = $_ -split ':', 2
+            if ($parts.Length -eq 2) { $map[$parts[0].Trim()] = $parts[1].Trim() }
+          }
+          $flutter = $map[$dart]
+          if (-not $flutter) {
+            Write-Host "No Flutter version mapping found for Dart $dart, using latest stable"
+            $flutter = ""
+          }
+          "dart=$dart" >> $env:GITHUB_OUTPUT
+          "flutter=$flutter" >> $env:GITHUB_OUTPUT
+          Write-Host "Using Dart $dart -> Flutter $flutter"
+
       - name: Cache Flutter SDK
         uses: actions/cache@v4
         with:
           path: C:\\hostedtoolcache\\flutter
-          key: flutter-${{ env.FLUTTER_VERSION }}-${{ runner.os }}
+          key: flutter-${{ steps.flutter-version.outputs.flutter }}-${{ runner.os }}
 
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: ${{ steps.flutter-version.outputs.flutter }}
           cache: true
+
+      - name: Verify Dart version
+        run: |
+          dart --version
+          flutter --version
 
       - name: Get dependencies
         run: flutter pub get
