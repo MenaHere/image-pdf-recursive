@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-05-04
+
+### Added
+- **Accordion folder preview**: all folders are collapsed by default. Tap to expand.
+- **Auto-collapse**: expanding one folder automatically collapses the previous one and **evicts its thumbnails from memory**.
+- **Drag-to-sort**: hold the drag handle (≡) on the right to reorder images within a folder.
+- **Viewport padding setting** (Settings → Performance): configurable number of extra rows to preload above/below the visible area (range 0–15, default 5).
+- **TODO card** in Settings showing upcoming "drag images across different PDFs" feature.
+
+### Changed
+- Preview layout redesigned from grid to **scrollable list rows** (thumbnail + filename + drag handle).
+- Thumbnail source size increased from **72px → 160px** — much sharper at display size.
+- Each expanded folder has its own capped-height `ReorderableListView` with `cacheExtent` derived from viewport padding.
+- Grouping now only works within the **currently expanded** folder.
+
 ## [0.4.0] - 2026-05-04
 
 ### Added

@@ -81,19 +81,19 @@ void main() {
 
   group('ThumbnailGenerator', () {
     test('generates thumbnail for PNG', () async {
-      final thumb = await ThumbnailGenerator.generate('$testRoot/B/B1.png', size: 72);
+      final thumb = await ThumbnailGenerator.generate('$testRoot/B/B1.png');
       expect(thumb, isNotNull);
       expect(thumb!.length, greaterThan(0));
     });
 
     test('generates thumbnail for JPG', () async {
-      final thumb = await ThumbnailGenerator.generate('$testRoot/C/C1.jpg', size: 72);
+      final thumb = await ThumbnailGenerator.generate('$testRoot/C/C1.jpg');
       expect(thumb, isNotNull);
       expect(thumb!.length, greaterThan(0));
     });
 
     test('generates thumbnail for WebP', () async {
-      final thumb = await ThumbnailGenerator.generate('$testRoot/C/example1/D1.webp', size: 72);
+      final thumb = await ThumbnailGenerator.generate('$testRoot/C/example1/D1.webp');
       expect(thumb, isNotNull);
       expect(thumb!.length, greaterThan(0));
     });

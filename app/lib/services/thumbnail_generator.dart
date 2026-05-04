@@ -15,6 +15,9 @@ class ThumbnailGenerator {
   static final _pending = <String, Future<Uint8List?>>{};
   static final _semaphore = _Semaphore(maxConcurrent: 4);
 
+  /// Thumbnail source size in pixels. Larger = sharper thumbnails but more RAM.
+  static const thumbnailSize = 160;
+
   /// Call once at app startup to load the saved concurrency limit.
   static Future<void> init() async {
     final value = await SettingsService.getMaxConcurrent();
@@ -26,14 +29,20 @@ class ThumbnailGenerator {
     _semaphore.maxConcurrent = value;
   }
 
-  /// Generates a square-ish thumbnail of roughly [size]×[size] pixels from
-  /// [imagePath]. Returns JPEG-encoded bytes suitable for `Image.memory()`,
-  /// or `null` on failure.
-  static Future<Uint8List?> generate(String imagePath, {int size = 72}) async {
+  /// Removes cached thumbnails for the given paths so they can be GC'd.
+  static void evict(Iterable<String> paths) {
+    for (final path in paths) {
+      _cache.remove(path);
+    }
+  }
+
+  /// Generates a thumbnail of roughly [thumbnailSize] pixels on the longest
+  /// edge from [imagePath]. Returns JPEG-encoded bytes, or `null` on failure.
+  static Future<Uint8List?> generate(String imagePath) async {
     if (_cache.containsKey(imagePath)) return _cache[imagePath];
     if (_pending.containsKey(imagePath)) return _pending[imagePath];
 
-    final future = _semaphore.run(() => _generateInternal(imagePath, size: size));
+    final future = _semaphore.run(() => _generateInternal(imagePath));
     _pending[imagePath] = future;
 
     final result = await future;
@@ -42,36 +51,32 @@ class ThumbnailGenerator {
     return result;
   }
 
-  static Future<Uint8List?> _generateInternal(String imagePath,
-      {int size = 72}) async {
+  static Future<Uint8List?> _generateInternal(String imagePath) async {
     try {
       final file = File(imagePath);
       final bytes = await file.readAsBytes();
 
-      // Try a lightweight header-only decode first to see if the image
-      // is already small enough to skip resizing entirely.
+      // Try a lightweight header-only decode first.
       final decoder = img.findDecoderForData(bytes);
       final info = decoder?.startDecode(bytes);
       if (info != null &&
-          info.width <= size * 2 &&
-          info.height <= size * 2) {
-        // Image is already tiny — just re-encode as JPEG for uniform output.
+          info.width <= thumbnailSize * 2 &&
+          info.height <= thumbnailSize * 2) {
         final decoded = decoder!.decode(bytes);
         if (decoded != null) {
-          return Uint8List.fromList(img.encodeJpg(decoded, quality: 75));
+          return Uint8List.fromList(img.encodeJpg(decoded, quality: 85));
         }
       }
 
-      // Full decode + resize.
       final decoded = img.decodeImage(bytes);
       if (decoded == null) return null;
 
       final resized = img.copyResize(
         decoded,
-        width: decoded.width > decoded.height ? size : null,
-        height: decoded.height >= decoded.width ? size : null,
+        width: decoded.width > decoded.height ? thumbnailSize : null,
+        height: decoded.height >= decoded.width ? thumbnailSize : null,
       );
-      return Uint8List.fromList(img.encodeJpg(resized, quality: 75));
+      return Uint8List.fromList(img.encodeJpg(resized, quality: 85));
     } catch (e) {
       return null;
     }
