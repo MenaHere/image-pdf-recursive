@@ -223,7 +223,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
     setState(() {
       folderImages.insert(
-        insertIndex + 1,
+        insertIndex,
         PreviewImage(
           path: 'group_${selectedPaths.first}',
           group: ImageGroup(
@@ -233,7 +233,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
           included: true,
         ),
       );
-      debugPrint('[PREVIEW] inserted group at ${insertIndex + 1}, new len=${folderImages.length}');
+      debugPrint('[PREVIEW] inserted group at $insertIndex, new len=${folderImages.length}');
       _multiSelected.clear();
     });
 

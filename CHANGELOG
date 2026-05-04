@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Progress bar during output**: shows `current / total` pages and current filename being processed.
 - **JPEG passthrough**: JPEG source files are embedded directly into the PDF without decoding/re-encoding. PDF size now matches source size (~1x instead of ~10x).
 - **Non-JPEG re-encoding**: PNG/WebP/etc. are decoded then re-encoded as JPEG quality 85 before embedding, keeping PDFs small.
+- **Right-click multi-select**: replaced broken Ctrl+click with right-click to select images for grouping.
+- **Drag-to-sort**: restored reordering within folders via drag handles.
+- **GitHub Actions CI**: automated Linux and Windows builds on push to `app/**`.
 
 ### Changed
 - **Groups are pure metadata**: `ImageGroup` no longer stores `concatenatedBytes`. Concatenation happens only during PDF output, one image at a time.
@@ -26,9 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PdfConverter** processes images sequentially — peak memory is ~2 images max.
 - **PreviewScreen** completely rewritten with accordion-style folders and lazy `_LazyThumbnail` widgets.
 - **Thumbnail size** increased from 72px to 160px for sharper previews.
+- **Group insertion position**: groups are now inserted **before** the first selected image instead of after.
 
 ### Fixed
 - PDF size bloat: was ~10x source size due to raw RGBA embedding. Now ~1x for JPEG sources.
+- **Progress bar stuck at 0/0**: dialog now uses a `ValueNotifier` so progress updates are reflected immediately.
 
 ## [0.5.2] - 2026-05-04
 

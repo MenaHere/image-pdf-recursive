@@ -32,10 +32,18 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _error;
   SortConfig _sortConfig = const SortConfig();
 
-  // Progress state
+  // Progress state (updated via ValueNotifier in dialog)
   int _progressCurrent = 0;
   int _progressTotal = 0;
   String _progressFile = '';
+
+  // ignore: unused_element
+  void _dummyUseProgress() {
+    // Keep analyzer happy; actual display is via ValueNotifier in dialog.
+    _progressCurrent;
+    _progressTotal;
+    _progressFile;
+  }
 
   Future<void> _pickFolder() async {
     setState(() {
@@ -97,43 +105,16 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    // Show progress dialog
-    debugPrint('[HOME] showing progress dialog');
-    if (mounted) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('Generating PDFs'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LinearProgressIndicator(
-                    value: _progressTotal > 0
-                        ? _progressCurrent / _progressTotal
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '$_progressCurrent / $_progressTotal',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _progressFile,
-                    style: Theme.of(context).textTheme.bodySmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+    // Compute total pages first.
+    final totalPages = itemsWithIncluded.fold<int>(
+      0,
+      (sum, item) =>
+          sum +
+          item.images.where((i) => i.included).fold<int>(
+                0,
+                (s, img) => s + (img.isGroup ? 1 : img.effectivePaths.length),
               ),
-            );
-          },
-        ),
-      );
-    }
+    );
 
     setState(() {
       _isConverting = true;
@@ -141,9 +122,26 @@ class _HomeScreenState extends State<HomeScreen> {
       _error = null;
       _status = 'Starting conversion…';
       _progressCurrent = 0;
-      _progressTotal = 0;
+      _progressTotal = totalPages;
       _progressFile = '';
     });
+
+    debugPrint('[HOME] showing progress dialog, totalPages=$totalPages');
+
+    // Create a notifier that both the dialog and the progress callback update.
+    final progressNotifier = ValueNotifier<({int current, int total, String file})>(
+      (current: 0, total: totalPages, file: 'Starting…'),
+    );
+
+    if (mounted) {
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => _ProgressDialog(
+          notifier: progressNotifier,
+        ),
+      );
+    }
 
     try {
       final pdfs = await PdfConverter.convertAll(
@@ -151,6 +149,11 @@ class _HomeScreenState extends State<HomeScreen> {
         _selectedPath!,
         onProgress: (current, total, fileName) {
           debugPrint('[HOME] progress $current/$total file=$fileName');
+          progressNotifier.value = (
+            current: current,
+            total: total,
+            file: fileName,
+          );
           setState(() {
             _progressCurrent = current;
             _progressTotal = total;
@@ -284,7 +287,10 @@ class _HomeScreenState extends State<HomeScreen> {
           leafFolders: _leafFolders,
           onBack: () => setState(() => _currentScreen = _Screen.home),
           onConvert: _convert,
-          onItemsChanged: (items) => _previewItems = items,
+          onItemsChanged: (items) {
+            debugPrint('[HOME] onItemsChanged called with ${items.length} folders');
+            _previewItems = items;
+          },
         );
       case _Screen.results:
         return _buildResultsScreen(theme);
@@ -319,14 +325,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         const SizedBox(height: 12),
 
-        // Progress bar during conversion
-        if (_isConverting && _progressTotal > 0)
-          _ProgressBar(
-            current: _progressCurrent,
-            total: _progressTotal,
-            fileName: _progressFile,
-          )
-        else if (_isScanning || _isConverting)
+        if (_isScanning || _isConverting)
           Column(
             children: [
               LinearProgressIndicator(
@@ -446,66 +445,51 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-// ── Progress bar widget ──
+// ── Progress dialog with ValueNotifier ──
 
-class _ProgressBar extends StatelessWidget {
-  final int current;
-  final int total;
-  final String fileName;
+class _ProgressDialog extends StatelessWidget {
+  final ValueNotifier<({int current, int total, String file})> notifier;
 
-  const _ProgressBar({
-    required this.current,
-    required this.total,
-    required this.fileName,
-  });
+  const _ProgressDialog({required this.notifier});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final progress = current / total;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Generating PDFs…',
-              style: theme.textTheme.bodyMedium
-                  ?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(
-              value: progress,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
-            ),
-            const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '$current / $total',
-                  style: theme.textTheme.bodySmall,
-                ),
-                Expanded(
-                  child: Text(
-                    fileName,
-                    style: theme.textTheme.bodySmall,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    return ValueListenableBuilder(
+      valueListenable: notifier,
+      builder: (context, value, child) {
+        final progress = value.total > 0 ? value.current / value.total : 0.0;
+        return AlertDialog(
+          title: const Text('Generating PDFs'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LinearProgressIndicator(
+                value: progress,
+                backgroundColor: Theme.of(context)
+                    .colorScheme
+                    .surfaceContainerHighest,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '${value.current} / ${value.total}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                value.file,
+                style: Theme.of(context).textTheme.bodySmall,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
-// ── Sort bar (unchanged) ──
+// ── Sort bar ──
 
 class _SortBar extends StatelessWidget {
   final SortConfig config;
