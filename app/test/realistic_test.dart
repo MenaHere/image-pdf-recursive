@@ -37,7 +37,5 @@ void main() {
     expect(bPdfSize, lessThan(200 * 1024));
     expect(cPdfSize, lessThan(200 * 1024));
 
-    print('B.pdf: $bPdfSize bytes');
-    print('C.pdf: $cPdfSize bytes');
   });
 }

@@ -23,7 +23,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version-file: app/pubspec.yaml
+          flutter-version: 3.24.5
 
       - name: Install Linux dependencies
         run: |
@@ -54,7 +54,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version-file: app/pubspec.yaml
+          flutter-version: 3.24.5
 
       - name: Get dependencies
         run: flutter pub get
