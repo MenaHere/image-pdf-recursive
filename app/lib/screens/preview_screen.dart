@@ -233,6 +233,10 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
     setState(() {
       folderImages.removeWhere((img) => _multiSelected.contains(img.path));
+      // After removal the list is shorter; clamp index so it stays valid.
+      if (insertIndex > folderImages.length) {
+        insertIndex = folderImages.length;
+      }
       folderImages.insert(
         insertIndex,
         PreviewImage(
