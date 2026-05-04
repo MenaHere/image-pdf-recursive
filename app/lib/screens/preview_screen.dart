@@ -1,6 +1,6 @@
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/image_group.dart';
@@ -32,12 +32,13 @@ class _PreviewScreenState extends State<PreviewScreen> {
   // Which folder is currently expanded (-1 = none).
   int _expandedIndex = -1;
 
-  // Multi-selection state (Ctrl+click): set of image path strings.
+  // Right-click multi-selection: set of image path strings.
   final _multiSelected = <String>{};
 
   @override
   void initState() {
     super.initState();
+    debugPrint('[PREVIEW] initState');
     _items = widget.leafFolders
         .map(
           (f) => PreviewItem(
@@ -50,28 +51,26 @@ class _PreviewScreenState extends State<PreviewScreen> {
           ),
         )
         .toList();
-  }
-
-  bool get _ctrlPressed {
-    final keys = HardwareKeyboard.instance.logicalKeysPressed;
-    return keys.contains(LogicalKeyboardKey.controlLeft) ||
-        keys.contains(LogicalKeyboardKey.controlRight);
+    debugPrint('[PREVIEW] loaded ${_items.length} folders');
+    // Immediately notify parent so _previewItems is never empty.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.onItemsChanged(_items);
+      debugPrint('[PREVIEW] initial onItemsChanged called with ${_items.length} folders');
+    });
   }
 
   // ── Folder expand / collapse ──
 
   void _toggleExpand(int index) {
+    debugPrint('[PREVIEW] _toggleExpand folder $index');
     setState(() {
       if (_expandedIndex == index) {
-        // Collapse current.
         _items[index].expanded = false;
         _expandedIndex = -1;
       } else {
-        // Collapse previous folder entirely.
         if (_expandedIndex != -1) {
           _collapseFolder(_expandedIndex);
         }
-        // Expand new.
         _items[index].expanded = true;
         _expandedIndex = index;
       }
@@ -79,12 +78,12 @@ class _PreviewScreenState extends State<PreviewScreen> {
   }
 
   void _collapseFolder(int index) {
+    debugPrint('[PREVIEW] _collapseFolder $index');
     _items[index].expanded = false;
     for (final img in _items[index].images) {
       img.expanded = false;
       if (img.isGroup) img.group!.expanded = false;
     }
-    // Evict thumbnails for this folder.
     final paths = _items[index]
         .images
         .where((i) => !i.isGroup)
@@ -95,6 +94,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
   // ── Group expand / collapse ──
 
   void _toggleGroup(int folderIndex, int imageIndex) {
+    debugPrint('[PREVIEW] _toggleGroup folder=$folderIndex image=$imageIndex');
     setState(() {
       final group = _items[folderIndex].images[imageIndex].group!;
       group.expanded = !group.expanded;
@@ -104,6 +104,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
   // ── Single image thumbnail expand / collapse ──
 
   void _toggleImageExpanded(int folderIndex, int imageIndex) {
+    debugPrint('[PREVIEW] _toggleImageExpanded folder=$folderIndex image=$imageIndex');
     setState(() {
       _items[folderIndex].images[imageIndex].expanded =
           !_items[folderIndex].images[imageIndex].expanded;
@@ -113,6 +114,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
   // ── Inclusion toggles ──
 
   void _toggleFolder(int index, bool? value) {
+    debugPrint('[PREVIEW] _toggleFolder $index -> $value');
     setState(() {
       _items[index].included = value ?? false;
       for (final img in _items[index].images) {
@@ -123,6 +125,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
   }
 
   void _toggleImage(int folderIndex, int imageIndex, bool? value) {
+    debugPrint('[PREVIEW] _toggleImage folder=$folderIndex image=$imageIndex -> $value');
     setState(() {
       _items[folderIndex].images[imageIndex].included = value ?? false;
       _updateFolderCheckbox(folderIndex);
@@ -141,38 +144,43 @@ class _PreviewScreenState extends State<PreviewScreen> {
     }
   }
 
-  // ── Multi-select (Ctrl+click) ──
+  // ── Right-click multi-select ──
 
-  void _onImageTap(int folderIndex, int imageIndex) {
+  void _onImageRightClick(int folderIndex, int imageIndex) {
     final image = _items[folderIndex].images[imageIndex];
+    debugPrint('[PREVIEW] _onImageRightClick folder=$folderIndex image=$imageIndex path=${image.path}');
 
-    if (_ctrlPressed) {
-      setState(() {
-        if (_multiSelected.contains(image.path)) {
-          _multiSelected.remove(image.path);
-        } else {
-          _multiSelected.add(image.path);
-        }
-      });
-    } else {
-      setState(() {
-        _multiSelected.clear();
-        image.included = !image.included;
-        _updateFolderCheckbox(folderIndex);
-      });
-      widget.onItemsChanged(_items);
+    // Only allow right-click selection on non-group images.
+    if (image.isGroup) {
+      debugPrint('[PREVIEW] right-click on group header ignored');
+      return;
     }
+
+    setState(() {
+      if (_multiSelected.contains(image.path)) {
+        _multiSelected.remove(image.path);
+        debugPrint('[PREVIEW] deselected ${image.path}');
+      } else {
+        _multiSelected.add(image.path);
+        debugPrint('[PREVIEW] selected ${image.path}, total=${_multiSelected.length}');
+      }
+    });
   }
 
   // ── Grouping ──
 
   Future<void> _showGroupDialog() async {
-    if (_multiSelected.length < 2) return;
+    debugPrint('[PREVIEW] _showGroupDialog selected=${_multiSelected.length}');
+    if (_multiSelected.length < 2) {
+      debugPrint('[PREVIEW] not enough images selected, aborting');
+      return;
+    }
 
     final direction = await showDialog<ConcatDirection>(
       context: context,
       builder: (context) => _GroupDialog(count: _multiSelected.length),
     );
+    debugPrint('[PREVIEW] dialog returned direction=$direction');
     if (direction == null) return;
 
     await _createGroup(direction);
@@ -180,8 +188,10 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
   Future<void> _createGroup(ConcatDirection direction) async {
     final selectedPaths = _multiSelected.toList();
+    debugPrint('[PREVIEW] _createGroup selectedPaths=$selectedPaths direction=$direction');
 
     if (_expandedIndex == -1) {
+      debugPrint('[PREVIEW] ERROR: no folder expanded');
       setState(() => _multiSelected.clear());
       return;
     }
@@ -190,6 +200,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
     final allInFolder =
         selectedPaths.every((p) => folderImages.any((i) => i.path == p));
     if (!allInFolder) {
+      debugPrint('[PREVIEW] ERROR: not all images in expanded folder');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -201,7 +212,6 @@ class _PreviewScreenState extends State<PreviewScreen> {
       return;
     }
 
-    // Find insertion index (first selected image position).
     int insertIndex = 0;
     for (var i = 0; i < folderImages.length; i++) {
       if (folderImages[i].path == selectedPaths.first) {
@@ -209,6 +219,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
         break;
       }
     }
+    debugPrint('[PREVIEW] insertIndex=$insertIndex folderLen=${folderImages.length}');
 
     setState(() {
       folderImages.insert(
@@ -222,9 +233,23 @@ class _PreviewScreenState extends State<PreviewScreen> {
           included: true,
         ),
       );
+      debugPrint('[PREVIEW] inserted group at ${insertIndex + 1}, new len=${folderImages.length}');
       _multiSelected.clear();
     });
 
+    widget.onItemsChanged(_items);
+  }
+
+  // ── Drag to sort ──
+
+  void _onReorder(int folderIndex, int oldIndex, int newIndex) {
+    debugPrint('[PREVIEW] _onReorder folder=$folderIndex old=$oldIndex new=$newIndex');
+    setState(() {
+      if (newIndex > oldIndex) newIndex--;
+      final imgs = _items[folderIndex].images;
+      final item = imgs.removeAt(oldIndex);
+      imgs.insert(newIndex, item);
+    });
     widget.onItemsChanged(_items);
   }
 
@@ -240,6 +265,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final showGroupFab = _multiSelected.length >= 2;
+    debugPrint('[PREVIEW] build: expanded=$_expandedIndex multiSelected=${_multiSelected.length} showFab=$showGroupFab');
 
     return Stack(
       children: [
@@ -252,7 +278,10 @@ class _PreviewScreenState extends State<PreviewScreen> {
                 IconButton(
                   icon: const Icon(Icons.arrow_back),
                   tooltip: 'Back',
-                  onPressed: widget.onBack,
+                  onPressed: () {
+                    debugPrint('[PREVIEW] onBack pressed');
+                    widget.onBack();
+                  },
                 ),
                 const Spacer(),
                 Text(
@@ -262,8 +291,16 @@ class _PreviewScreenState extends State<PreviewScreen> {
                 ),
                 const Spacer(),
                 ElevatedButton.icon(
-                  onPressed:
-                      _totalIncludedImages > 0 ? widget.onConvert : null,
+                  onPressed: () {
+                    debugPrint('[PREVIEW] Convert button pressed, '
+                        'includedImages=$_totalIncludedImages folders=$_totalIncludedFolders');
+                    if (_totalIncludedImages > 0) {
+                      debugPrint('[PREVIEW] calling onConvert');
+                      widget.onConvert();
+                    } else {
+                      debugPrint('[PREVIEW] nothing selected, ignoring');
+                    }
+                  },
                   icon: const Icon(Icons.picture_as_pdf, size: 18),
                   label: Text('Convert ($_totalIncludedFolders)'),
                   style: ElevatedButton.styleFrom(
@@ -290,8 +327,8 @@ class _PreviewScreenState extends State<PreviewScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
-                'Tap folder to expand • Ctrl+click to multi-select • '
-                'Tap image row to preview',
+                'Tap folder to expand • Right-click filename to select for grouping • '
+                'Drag handle (≡) to reorder',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontStyle: FontStyle.italic,
@@ -358,9 +395,10 @@ class _PreviewScreenState extends State<PreviewScreen> {
                             folderIndex: folderIndex,
                             multiSelected: _multiSelected,
                             onToggleImage: _toggleImage,
-                            onImageTap: _onImageTap,
+                            onImageRightClick: _onImageRightClick,
                             onToggleGroup: _toggleGroup,
                             onToggleImageExpanded: _toggleImageExpanded,
+                            onReorder: _onReorder,
                           ),
                       ],
                     ),
@@ -379,7 +417,10 @@ class _PreviewScreenState extends State<PreviewScreen> {
             right: 0,
             child: Center(
               child: FloatingActionButton.extended(
-                onPressed: _showGroupDialog,
+                onPressed: () {
+                  debugPrint('[PREVIEW] FAB pressed');
+                  _showGroupDialog();
+                },
                 icon: const Icon(Icons.join_inner),
                 label: Text('Group ${_multiSelected.length} images'),
               ),
@@ -390,53 +431,61 @@ class _PreviewScreenState extends State<PreviewScreen> {
   }
 }
 
-// ── Image list inside an expanded folder ──
+// ── Image list inside an expanded folder (with drag-to-sort) ──
 
 class _FolderImageList extends StatelessWidget {
   final PreviewItem item;
   final int folderIndex;
   final Set<String> multiSelected;
   final void Function(int folderIndex, int imageIndex, bool?) onToggleImage;
-  final void Function(int folderIndex, int imageIndex) onImageTap;
+  final void Function(int folderIndex, int imageIndex) onImageRightClick;
   final void Function(int folderIndex, int imageIndex) onToggleGroup;
   final void Function(int folderIndex, int imageIndex) onToggleImageExpanded;
+  final void Function(int folderIndex, int oldIndex, int newIndex) onReorder;
 
   const _FolderImageList({
     required this.item,
     required this.folderIndex,
     required this.multiSelected,
     required this.onToggleImage,
-    required this.onImageTap,
+    required this.onImageRightClick,
     required this.onToggleGroup,
     required this.onToggleImageExpanded,
+    required this.onReorder,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < item.images.length; i++)
-            _ImageRow(
-              image: item.images[i],
-              imageIndex: i,
-              folderIndex: folderIndex,
-              isMultiSelected: multiSelected.contains(item.images[i].path),
-              onToggle: (v) => onToggleImage(folderIndex, i, v),
-              onTap: () => onImageTap(folderIndex, i),
-              onToggleGroup: () => onToggleGroup(folderIndex, i),
-              onToggleExpanded: () => onToggleImageExpanded(folderIndex, i),
-            ),
-        ],
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 400),
+      child: ReorderableListView.builder(
+        physics: const ClampingScrollPhysics(),
+        shrinkWrap: true,
+        buildDefaultDragHandles: false,
+        itemCount: item.images.length,
+        onReorder: (oldIndex, newIndex) =>
+            onReorder(folderIndex, oldIndex, newIndex),
+        itemBuilder: (context, imageIndex) {
+          final image = item.images[imageIndex];
+          return _ImageRow(
+            key: ValueKey(image.isGroup ? 'group_${image.path}' : image.path),
+            image: image,
+            imageIndex: imageIndex,
+            folderIndex: folderIndex,
+            isMultiSelected: multiSelected.contains(image.path),
+            onToggle: (v) => onToggleImage(folderIndex, imageIndex, v),
+            onRightClick: () => onImageRightClick(folderIndex, imageIndex),
+            onToggleGroup: () => onToggleGroup(folderIndex, imageIndex),
+            onToggleExpanded: () => onToggleImageExpanded(folderIndex, imageIndex),
+            onReorder: () {}, // drag handle triggers reorder via ReorderableListView
+          );
+        },
       ),
     );
   }
 }
 
-// ── Single image row (group header or single image) ──
+// ── Single image row ──
 
 class _ImageRow extends StatelessWidget {
   final PreviewImage image;
@@ -444,19 +493,22 @@ class _ImageRow extends StatelessWidget {
   final int folderIndex;
   final bool isMultiSelected;
   final ValueChanged<bool?> onToggle;
-  final VoidCallback onTap;
+  final VoidCallback onRightClick;
   final VoidCallback onToggleGroup;
   final VoidCallback onToggleExpanded;
+  final VoidCallback onReorder;
 
   const _ImageRow({
+    required super.key,
     required this.image,
     required this.imageIndex,
     required this.folderIndex,
     required this.isMultiSelected,
     required this.onToggle,
-    required this.onTap,
+    required this.onRightClick,
     required this.onToggleGroup,
     required this.onToggleExpanded,
+    required this.onReorder,
   });
 
   @override
@@ -476,60 +528,78 @@ class _ImageRow extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           // Main row
-          InkWell(
-            onTap: image.isGroup ? onToggleGroup : onToggleExpanded,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-              child: Row(
-                children: [
-                  Checkbox(
-                    value: image.included,
-                    onChanged: onToggle,
-                  ),
-                  Icon(
-                    image.isGroup
-                        ? (image.group!.expanded
-                            ? Icons.folder_open
-                            : Icons.folder)
-                        : (image.expanded
-                            ? Icons.image
-                            : Icons.image_outlined),
-                    size: 20,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      image.isGroup
-                          ? image.group!.label
-                          : p.basename(image.path),
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: image.isGroup
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                        color: image.included
-                            ? theme.colorScheme.onSurface
-                            : theme.colorScheme.outline,
+          GestureDetector(
+            onSecondaryTap: onRightClick,
+            child: InkWell(
+              onTap: image.isGroup ? onToggleGroup : onToggleExpanded,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                child: Row(
+                  children: [
+                    // Drag handle
+                    ReorderableDragStartListener(
+                      index: imageIndex,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(
+                          Icons.drag_handle,
+                          size: 18,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                  ),
-                  if (image.isGroup)
-                    Icon(
-                      image.group!.expanded
-                          ? Icons.expand_more
-                          : Icons.chevron_right,
-                      size: 18,
-                    )
-                  else
-                    Icon(
-                      image.expanded
-                          ? Icons.expand_more
-                          : Icons.chevron_right,
-                      size: 18,
-                      color: theme.colorScheme.onSurfaceVariant,
+                    Checkbox(
+                      value: image.included,
+                      onChanged: onToggle,
                     ),
-                ],
+                    Icon(
+                      image.isGroup
+                          ? (image.group!.expanded
+                              ? Icons.folder_open
+                              : Icons.folder)
+                          : (image.expanded
+                              ? Icons.image
+                              : Icons.image_outlined),
+                      size: 20,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GestureDetector(
+                        onSecondaryTap: onRightClick,
+                        child: Text(
+                          image.isGroup
+                              ? image.group!.label
+                              : p.basename(image.path),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: image.isGroup
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                            color: image.included
+                                ? theme.colorScheme.onSurface
+                                : theme.colorScheme.outline,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (image.isGroup)
+                      Icon(
+                        image.group!.expanded
+                            ? Icons.expand_more
+                            : Icons.chevron_right,
+                        size: 18,
+                      )
+                    else
+                      Icon(
+                        image.expanded
+                            ? Icons.expand_more
+                            : Icons.chevron_right,
+                        size: 18,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -538,8 +608,7 @@ class _ImageRow extends StatelessWidget {
           if (image.isGroup && image.group!.expanded)
             _GroupMemberList(
               group: image.group!,
-              folderIndex: folderIndex,
-              onImageTap: onTap,
+              onImageRightClick: onRightClick,
             )
           else if (!image.isGroup && image.expanded)
             _LazyThumbnail(path: image.path),
@@ -549,17 +618,15 @@ class _ImageRow extends StatelessWidget {
   }
 }
 
-// ── Group member list (images inside a group) ──
+// ── Group member list ──
 
 class _GroupMemberList extends StatelessWidget {
   final ImageGroup group;
-  final int folderIndex;
-  final VoidCallback onImageTap;
+  final VoidCallback onImageRightClick;
 
   const _GroupMemberList({
     required this.group,
-    required this.folderIndex,
-    required this.onImageTap,
+    required this.onImageRightClick,
   });
 
   @override
@@ -568,14 +635,14 @@ class _GroupMemberList extends StatelessWidget {
 
     return Container(
       color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-      padding: const EdgeInsets.only(left: 40, right: 8, top: 4, bottom: 4),
+      padding: const EdgeInsets.only(left: 48, right: 8, top: 4, bottom: 4),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final path in group.imagePaths)
-            InkWell(
-              onTap: onImageTap,
+            GestureDetector(
+              onSecondaryTap: onImageRightClick,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(
@@ -598,7 +665,7 @@ class _GroupMemberList extends StatelessWidget {
   }
 }
 
-// ── Lazy thumbnail that only loads when expanded ──
+// ── Lazy thumbnail ──
 
 class _LazyThumbnail extends StatefulWidget {
   final String path;
@@ -631,7 +698,6 @@ class _LazyThumbnailState extends State<_LazyThumbnail> {
 
   @override
   void dispose() {
-    // Evict this thumbnail when the widget is disposed (collapsed).
     ThumbnailGenerator.evict([widget.path]);
     super.dispose();
   }

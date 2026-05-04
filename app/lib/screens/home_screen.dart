@@ -80,15 +80,59 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _convert() async {
-    if (_selectedPath == null || _previewItems.isEmpty) return;
+    debugPrint('[HOME] _convert called');
+    if (_selectedPath == null || _previewItems.isEmpty) {
+      debugPrint('[HOME] _convert early return: path=$_selectedPath items=${_previewItems.length}');
+      return;
+    }
 
     final itemsWithIncluded = _previewItems
         .where((item) => item.images.any((i) => i.included))
         .toList();
+    debugPrint('[HOME] itemsWithIncluded=${itemsWithIncluded.length}');
 
     if (itemsWithIncluded.isEmpty) {
+      debugPrint('[HOME] no images selected');
       setState(() => _error = 'No images selected for conversion.');
       return;
+    }
+
+    // Show progress dialog
+    debugPrint('[HOME] showing progress dialog');
+    if (mounted) {
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Generating PDFs'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LinearProgressIndicator(
+                    value: _progressTotal > 0
+                        ? _progressCurrent / _progressTotal
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '$_progressCurrent / $_progressTotal',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _progressFile,
+                    style: Theme.of(context).textTheme.bodySmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
     }
 
     setState(() {
@@ -106,6 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
         itemsWithIncluded,
         _selectedPath!,
         onProgress: (current, total, fileName) {
+          debugPrint('[HOME] progress $current/$total file=$fileName');
           setState(() {
             _progressCurrent = current;
             _progressTotal = total;
@@ -115,13 +160,28 @@ class _HomeScreenState extends State<HomeScreen> {
         },
       );
 
+      debugPrint('[HOME] conversion done, ${pdfs.length} pdfs');
+
+      // Dismiss progress dialog
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+
       setState(() {
         _generatedPdfs = pdfs;
         _isConverting = false;
         _currentScreen = _Screen.results;
         _status = 'Done! Created ${pdfs.length} PDF(s).';
       });
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('[HOME] conversion FAILED: $e');
+      debugPrint('$st');
+
+      // Dismiss progress dialog
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+
       setState(() {
         _isConverting = false;
         _error = 'Conversion failed: $e';
