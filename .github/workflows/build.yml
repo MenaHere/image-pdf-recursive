@@ -6,11 +6,13 @@ on:
     paths:
       - 'app/**'
       - '.github/workflows/build.yml'
+      - '.flutter-versions'
   pull_request:
     branches: [main, master]
     paths:
       - 'app/**'
       - '.github/workflows/build.yml'
+      - '.flutter-versions'
 
 jobs:
   build-linux:
@@ -167,6 +169,17 @@ jobs:
         run: |
           VERSION=$(grep '^version:' app/pubspec.yaml | sed 's/version: //' | sed 's/+.*//')
           echo "version=$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Fail if release already exists
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/v${{ steps.version.outputs.version }}")
+          if [ "$STATUS" = "200" ]; then
+            echo "Release v${{ steps.version.outputs.version }} already exists!"
+            echo "Bump the version in app/pubspec.yaml before pushing to main."
+            exit 1
+          fi
 
       - name: Create or update release
         uses: softprops/action-gh-release@v2

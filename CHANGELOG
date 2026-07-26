@@ -5,7 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.4] - 2026-07-26
+
+## Fixed
+- **performance issues**
+
+## [1.0.3] - 2026-07-25
+
+### Fixed
+- **Grayscale PNG red tint**: the previous fix only handled RGBA (4-channel) images, but real-world PNGs like manga scans are often 1-channel grayscale. Expanded the channel conversion guard from `numChannels == 4` to `numChannels != 3`, properly converting grayscale and any other non-RGB format before JPEG encoding.
+
+## [1.0.2] - 2026-07-25
+
+### Changed
+- **CI release safety**: release job now fails if the tag already exists instead of silently overwriting — prevents accidental release overwrites from version-mismatched pushes.
+- **CI Flutter version**: switched to latest stable Flutter (was pinned to 3.41.9 which lacked `onReorderItem` API). Added `.flutter-versions` to workflow path triggers.
+
+## [1.0.1] - 2026-07-25
+
+### Fixed
+- **PNG alpha channel causing red tint**: PNG images with transparency (RGBA, 4-channel) could turn red when encoded to JPEG for PDF output or thumbnails. Fixed by converting to 3-channel RGB via `convert(numChannels: 3)` before every `encodeJpg()` call in `PdfConverter` and `ThumbnailGenerator`. JPEG does not support alpha channels, and the channel misalignment caused alpha data to bleed into the red channel.
 
 ## [0.6.0] - 2026-05-04
 

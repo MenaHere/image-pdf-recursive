@@ -463,7 +463,7 @@ class _FolderImageList extends StatelessWidget {
         shrinkWrap: true,
         buildDefaultDragHandles: false,
         itemCount: item.images.length,
-        onReorder: (oldIndex, newIndex) =>
+        onReorderItem: (oldIndex, newIndex) =>
             onReorder(folderIndex, oldIndex, newIndex),
         itemBuilder: (context, imageIndex) {
           final image = item.images[imageIndex];

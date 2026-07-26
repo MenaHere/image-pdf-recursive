@@ -64,7 +64,10 @@ class ThumbnailGenerator {
           info.height <= thumbnailSize * 2) {
         final decoded = decoder!.decode(bytes);
         if (decoded != null) {
-          return Uint8List.fromList(img.encodeJpg(decoded, quality: 85));
+          final rgb = decoded.numChannels == 3
+              ? decoded
+              : decoded.convert(numChannels: 3);
+          return Uint8List.fromList(img.encodeJpg(rgb, quality: 85));
         }
       }
 
@@ -76,7 +79,10 @@ class ThumbnailGenerator {
         width: decoded.width > decoded.height ? thumbnailSize : null,
         height: decoded.height >= decoded.width ? thumbnailSize : null,
       );
-      return Uint8List.fromList(img.encodeJpg(resized, quality: 85));
+      final rgb = resized.numChannels == 3
+          ? resized
+          : resized.convert(numChannels: 3);
+      return Uint8List.fromList(img.encodeJpg(rgb, quality: 85));
     } catch (e) {
       return null;
     }

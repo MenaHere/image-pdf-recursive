@@ -88,7 +88,10 @@ class PdfConverter {
       // Non-JPEG: decode, then re-encode as JPEG for smaller PDF.
       final decoded = img.decodeImage(bytes);
       if (decoded == null) return;
-      final jpgBytes = img.encodeJpg(decoded, quality: 85);
+      final rgb = decoded.numChannels == 3
+          ? decoded
+          : decoded.convert(numChannels: 3);
+      final jpgBytes = img.encodeJpg(rgb, quality: 85);
       pdfImage = PdfImage.jpeg(pdf.document, image: Uint8List.fromList(jpgBytes));
     }
 
@@ -111,7 +114,10 @@ class PdfConverter {
     if (canvas == null) return;
 
     // Encode as JPEG for the PDF (much smaller than raw RGBA).
-    final jpgBytes = img.encodeJpg(canvas, quality: 90);
+    final rgb = canvas.numChannels == 3
+        ? canvas
+        : canvas.convert(numChannels: 3);
+    final jpgBytes = img.encodeJpg(rgb, quality: 90);
     final pdfImage = PdfImage.jpeg(
       pdf.document,
       image: Uint8List.fromList(jpgBytes),

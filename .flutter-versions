@@ -1,3 +1,4 @@
 # Dart version : Flutter version
 # When you bump the Dart SDK in app/pubspec.yaml, add/update the mapping here.
-3.11.5: 3.41.9
+# If no mapping is found, CI falls back to latest stable Flutter.
+# 3.11.5: 3.41.9
