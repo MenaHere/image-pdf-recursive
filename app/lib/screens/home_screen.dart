@@ -246,7 +246,7 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               Row(
                 children: [
-                  Icon(Icons.picture_as_pdf, color: theme.colorScheme.primary),
+                  Image.asset('assets/app_icon.png', width: 32, height: 32),
                   const SizedBox(width: 8),
                   Text(
                     'Image to PDF',
